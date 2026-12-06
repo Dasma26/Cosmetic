@@ -10,6 +10,7 @@ import type { FaqItem, GalleryEntry, PageBlock, PublicService } from '@/lib/shop
 import type { ProductCard } from '@/lib/types';
 import { NewsletterForm } from './newsletter-form';
 import { ProductCardView, Stars } from './product-card';
+import { VideosBlock } from './video-block';
 import { ContactForm, FaqAccordion, GalleryGrid, IconByName, Reveal, SafeHtml, SectionTitle, ServiceCard } from './parts';
 
 type Data = Record<string, any>;
@@ -361,6 +362,8 @@ export function BlockRenderer({ blocks }: { blocks: PageBlock[] }) {
             return <FaqBlock key={b.id} d={d} />;
           case 'testimonials':
             return <Testimonials key={b.id} d={d} />;
+          case 'videos':
+            return <VideosBlock key={b.id} d={d} />;
           case 'cta':
             return <CtaBlock key={b.id} d={d} />;
           case 'contact':

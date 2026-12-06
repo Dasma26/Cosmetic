@@ -1,7 +1,62 @@
-/* Service worker : réception des notifications push (commandes, rendez-vous, alertes de stock). */
+/* Service worker : application installable (PWA), mode hors ligne et notifications push. */
+const VERSION = 'v2';
+const STATIC_CACHE = `static-${VERSION}`;
+const PAGES_CACHE = `pages-${VERSION}`;
+const OFFLINE_URL = '/hors-ligne';
 
-self.addEventListener('install', () => self.skipWaiting());
-self.addEventListener('activate', (event) => event.waitUntil(self.clients.claim()));
+self.addEventListener('install', (event) => {
+  event.waitUntil(
+    caches
+      .open(PAGES_CACHE)
+      .then((c) => c.add(new Request(OFFLINE_URL, { cache: 'reload' })))
+      .catch(() => undefined)
+      .then(() => self.skipWaiting()),
+  );
+});
+
+self.addEventListener('activate', (event) => {
+  event.waitUntil(
+    caches
+      .keys()
+      .then((keys) => Promise.all(keys.filter((k) => ![STATIC_CACHE, PAGES_CACHE].includes(k)).map((k) => caches.delete(k))))
+      .then(() => self.clients.claim()),
+  );
+});
+
+self.addEventListener('message', (event) => {
+  if (event.data === 'SKIP_WAITING') self.skipWaiting();
+});
+
+// Jamais de cache pour l'API, l'authentification, les paiements ni l'administration : données toujours fraîches.
+const isDynamic = (url) => url.pathname.startsWith('/api/') || url.pathname.startsWith('/admin') || url.pathname.startsWith('/_next/data');
+
+self.addEventListener('fetch', (event) => {
+  const req = event.request;
+  if (req.method !== 'GET') return;
+  const url = new URL(req.url);
+  if (url.origin !== self.location.origin || isDynamic(url)) return;
+
+  // Pages : réseau d'abord, page « hors ligne » si l'appareil n'a plus de connexion
+  if (req.mode === 'navigate') {
+    event.respondWith(
+      fetch(req).catch(() => caches.open(PAGES_CACHE).then((c) => c.match(OFFLINE_URL)).then((r) => r || new Response('Hors ligne', { status: 503, headers: { 'Content-Type': 'text/plain; charset=utf-8' } }))),
+    );
+    return;
+  }
+
+  // Fichiers de l'application (JS, CSS, polices, icônes) : cache d'abord, ils ne changent jamais (noms hachés)
+  if (url.pathname.startsWith('/_next/static/') || url.pathname.startsWith('/pwa/icon')) {
+    event.respondWith(
+      caches.open(STATIC_CACHE).then(async (cache) => {
+        const hit = await cache.match(req);
+        if (hit) return hit;
+        const res = await fetch(req);
+        if (res.ok) cache.put(req, res.clone());
+        return res;
+      }),
+    );
+  }
+});
 
 self.addEventListener('push', (event) => {
   let data = {};
@@ -13,8 +68,8 @@ self.addEventListener('push', (event) => {
   const title = data.title || 'Les Soins Dasma';
   const options = {
     body: data.body || '',
-    icon: data.icon || '/icon.png',
-    badge: data.badge || '/icon.png',
+    icon: data.icon || '/pwa/icon?size=192',
+    badge: data.badge || '/pwa/icon?size=192',
     tag: data.tag,
     data: { url: data.url || '/' },
   };

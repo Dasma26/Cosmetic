@@ -32,6 +32,7 @@ export const BLOCK_TYPES = [
   'gallery',
   'faq',
   'testimonials',
+  'videos',
   'cta',
   'contact',
 ] as const;

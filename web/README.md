@@ -69,3 +69,11 @@ Chaque bloc : `{ id, type, visible, data }`. Types : `hero`, `benefits`, `collec
 ## Suite logique
 
 Vitrine publique (accueil, boutique, fiche produit, panier, paiement, tunnel de réservation) : les données et l'API sont prêtes, les liens `/boutique/{slug}` de l'espace cliente pointent vers elle.
+
+## Application installable (PWA)
+
+Le site s'installe sur l'écran d'accueil (Android, iPhone, ordinateur) : `manifest.webmanifest` et les icônes `/pwa/icon` sont générés à partir de la boutique (nom, couleur principale, langue), donc rien n'est écrit en dur. Le service worker `public/sw.js` fournit la page hors ligne `/hors-ligne`, met en cache les fichiers de l'application et gère les notifications push ; l'API, l'authentification et `/admin` ne sont jamais mis en cache. L'invitation « Installer » apparaît après 20 s de visite (« plus tard » = 14 jours) et un bouton est présent dans le pied de page. Sur iPhone, une fenêtre explique « Partager → Sur l'écran d'accueil ». La PWA ne s'active qu'en production (`npm run build && npm start`) et en HTTPS.
+
+## Vidéos courtes
+
+Bloc **Vidéos courtes** (Contenu › Pages › Ajouter un bloc) : liens YouTube (dont Shorts), Vimeo ou fichier `.mp4/.webm` hébergé en HTTPS, format vertical ou horizontal, image de couverture facultative. Lecteur plein écran, défilement à l'aimant sur mobile. Les fichiers vidéo lourds sont à héberger chez YouTube/Vimeo, Cloudflare R2 ou Bunny plutôt que sur le serveur de l'API.

@@ -7,6 +7,11 @@ export const metadata: Metadata = {
   title: 'Les Soins Dasma',
   description: 'Soins capillaires et rendez-vous coiffure',
   robots: { index: true, follow: true },
+  manifest: '/manifest.webmanifest',
+  applicationName: 'Les Soins Dasma',
+  appleWebApp: { capable: true, title: 'Les Soins Dasma', statusBarStyle: 'default' },
+  formatDetection: { telephone: false },
+  icons: { icon: [{ url: '/pwa/icon?size=192', sizes: '192x192', type: 'image/png' }], apple: [{ url: '/pwa/icon?size=180', sizes: '180x180', type: 'image/png' }] },
 };
 
 export const viewport: Viewport = {

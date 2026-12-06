@@ -12,7 +12,7 @@ import { LocalizedInput } from '@/components/ui/localized-input';
 import { MediaPicker } from '@/components/ui/media-picker';
 import { moveItem, updateAt } from './bits';
 
-export type BlockType = 'hero' | 'benefits' | 'collection' | 'ritual' | 'services' | 'newsletter' | 'reassurance' | 'richText' | 'image' | 'gallery' | 'faq' | 'testimonials' | 'cta' | 'contact';
+export type BlockType = 'hero' | 'benefits' | 'collection' | 'ritual' | 'services' | 'newsletter' | 'reassurance' | 'richText' | 'image' | 'gallery' | 'faq' | 'testimonials' | 'videos' | 'cta' | 'contact';
 
 export interface Block {
   id: string;
@@ -48,12 +48,13 @@ export const blockMeta = (t: T): Record<BlockType, { label: string; hint: string
     gallery: { label: t('Galerie', 'Gallery'), hint: t('Réalisations (galerie du site)', 'Work gallery'), fields: [{ key: 'title', kind: 'localized', label: t('Titre', 'Title') }, { key: 'limit', kind: 'number', label: t('Nombre de photos', 'Photos'), min: 3, max: 24 }] },
     faq: { label: 'FAQ', hint: t('Questions fréquentes', 'Frequently asked questions'), fields: [{ key: 'title', kind: 'localized', label: t('Titre', 'Title') }, { key: 'category', kind: 'text', label: t('Catégorie (vide = toutes)', 'Category (empty = all)') }] },
     testimonials: { label: t('Témoignages', 'Testimonials'), hint: t('Avis mis en scène', 'Hand-picked quotes'), fields: [{ key: 'title', kind: 'localized', label: t('Titre', 'Title') }, { key: 'items', kind: 'list', label: t('Témoignages', 'Testimonials'), itemLabel: t('Témoignage', 'Quote'), fields: [{ key: 'name', kind: 'text', label: t('Prénom', 'Name') }, { key: 'text', kind: 'localized', label: t('Texte', 'Text'), multi: true }] }] },
+    videos: { label: t('Vidéos courtes', 'Short videos'), hint: t('Présentez votre travail en vidéo', 'Showcase your work in video'), fields: [{ key: 'title', kind: 'localized', label: t('Titre', 'Title') }, { key: 'text', kind: 'localized', label: t('Texte', 'Text'), multi: true }, { key: 'items', kind: 'list', label: t('Vidéos', 'Videos'), itemLabel: t('Vidéo', 'Video'), fields: [{ key: 'url', kind: 'text', label: t('Lien de la vidéo', 'Video link'), placeholder: 'https://www.youtube.com/shorts/… · vimeo.com/… · https://…/video.mp4' }, { key: 'title', kind: 'localized', label: t('Titre', 'Title') }, { key: 'caption', kind: 'localized', label: t('Légende', 'Caption') }, { key: 'format', kind: 'select', label: t('Format', 'Format'), options: [{ value: 'vertical', label: t('Vertical (Reels, Shorts, TikTok)', 'Vertical (Reels, Shorts, TikTok)') }, { value: 'horizontal', label: t('Horizontal (16:9)', 'Horizontal (16:9)') }] }, { key: 'posterUrl', kind: 'image', label: t('Image de couverture (facultatif)', 'Cover image (optional)') }] }] },
     cta: { label: t("Appel à l'action", 'Call to action'), hint: t('Bandeau avec bouton', 'Banner with button'), fields: [{ key: 'title', kind: 'localized', label: t('Titre', 'Title') }, { key: 'text', kind: 'localized', label: t('Texte', 'Text'), multi: true }, { key: 'cta', kind: 'cta', label: t('Bouton', 'Button') }] },
     contact: { label: t('Contact', 'Contact'), hint: t('Formulaire de contact', 'Contact form'), fields: [{ key: 'title', kind: 'localized', label: t('Titre', 'Title') }, { key: 'text', kind: 'localized', label: t('Texte', 'Text'), multi: true }] },
   };
 };
 
-const BLOCK_ORDER: BlockType[] = ['hero', 'benefits', 'collection', 'ritual', 'services', 'gallery', 'testimonials', 'faq', 'richText', 'image', 'cta', 'reassurance', 'newsletter', 'contact'];
+const BLOCK_ORDER: BlockType[] = ['hero', 'benefits', 'collection', 'ritual', 'services', 'gallery', 'testimonials', 'videos', 'faq', 'richText', 'image', 'cta', 'reassurance', 'newsletter', 'contact'];
 const uid = () => `b${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 export const newBlock = (type: BlockType): Block => ({ id: uid(), type, visible: true, data: type === 'collection' ? { source: 'featured', limit: 6 } : type === 'gallery' ? { limit: 8 } : {} });
 

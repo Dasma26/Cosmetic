@@ -14,6 +14,7 @@ import { useI18n } from '@/lib/i18n';
 import { useSite } from '@/lib/theme';
 import type { MenuItem } from '@/lib/types';
 import { CartButton, CartDrawer } from './cart-drawer';
+import { InstallButton, InstallPrompt } from './install-prompt';
 import { NewsletterForm } from './newsletter-form';
 import { SearchOverlay } from './search-overlay';
 
@@ -250,6 +251,7 @@ function Footer() {
               })}
             </div>
           )}
+          <InstallButton className="mt-5 inline-flex items-center gap-2 rounded-full border border-line px-4 py-2 text-sm text-muted transition hover:border-primary hover:text-primary" />
         </div>
         <div>
           <h3 className="mb-4 font-heading text-base font-semibold">{t('Explorer', 'Explore')}</h3>
@@ -327,6 +329,7 @@ export function SiteShell({ children }: { children: ReactNode }) {
         <Footer />
       </div>
       <CartDrawer />
+      <InstallPrompt />
     </CartProvider>
   );
 }
