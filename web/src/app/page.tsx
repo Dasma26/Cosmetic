@@ -1,17 +1,15 @@
-'use client';
+import { HomeView } from '@/components/site/home-view';
+import { SiteShell } from '@/components/site/site-shell';
 
-import { useEffect } from 'react';
-import { useRouter } from 'next/navigation';
-import { useAuth } from '@/lib/auth';
-import { PageLoader } from '@/components/ui/feedback';
-
-/** Point d'entrée : oriente vers l'espace administration, l'espace cliente ou la connexion */
+/**
+ * Accueil public (blocs composés dans Contenu › Pages).
+ * Volontairement placé à la racine de `app/` (et non dans le groupe `(site)`) : Next.js 15 + Vercel
+ * ne génèrent pas toujours le manifeste client d'une page `/` située dans un groupe de routes.
+ */
 export default function HomePage() {
-  const { status, isAdmin } = useAuth();
-  const router = useRouter();
-  useEffect(() => {
-    if (status === 'loading') return;
-    router.replace(status === 'authenticated' ? (isAdmin ? '/admin' : '/compte') : '/connexion');
-  }, [status, isAdmin, router]);
-  return <PageLoader />;
+  return (
+    <SiteShell>
+      <HomeView />
+    </SiteShell>
+  );
 }
