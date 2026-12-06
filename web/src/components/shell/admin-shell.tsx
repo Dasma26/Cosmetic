@@ -12,6 +12,7 @@ import { cx, fullName } from '@/lib/format';
 import { useI18n } from '@/lib/i18n';
 import { Avatar, LangSwitch, Logo, ThemeToggle } from '@/components/brand/brand';
 import { PageLoader } from '@/components/ui/feedback';
+import { InstallButton } from '@/components/site/install-prompt';
 import { NavLinks, type NavGroup, type NavItem } from './nav';
 import { NotificationBell } from './notification-bell';
 
@@ -57,6 +58,15 @@ export function AdminShell({ children }: { children: ReactNode }) {
     refetchInterval: 60_000,
     retry: false,
   });
+
+  // Pastille sur l'icône de l'application installée : nombre de choses à traiter
+  const badgeTotal = todo ? todo.ordersToShip + todo.returnRequests + todo.appointmentsToApprove + todo.reviewsToModerate + todo.unreadMessages : 0;
+  useEffect(() => {
+    const nav = navigator as Navigator & { setAppBadge?: (n?: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
+    if (!todo) return;
+    if (badgeTotal > 0) nav.setAppBadge?.(badgeTotal).catch(() => undefined);
+    else nav.clearAppBadge?.().catch(() => undefined);
+  }, [todo, badgeTotal]);
 
   const allGroups: NavGroup[] = useMemo(
     () => [
@@ -168,6 +178,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
             <span className="block truncate text-xs text-muted">{user.role === 'STAFF' ? t('Collaboratrice', 'Staff') : user.role === 'SUPER_ADMIN' ? 'Super admin' : 'Admin'}</span>
           </span>
         </Link>
+        <InstallButton className="flex w-full items-center justify-center gap-2 rounded-2xl border border-dashed border-line px-3 py-2 text-xs text-muted transition hover:border-primary hover:text-primary" />
         <div className="flex items-center justify-between">
           <LangSwitch />
           <ThemeToggle />

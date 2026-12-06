@@ -74,6 +74,17 @@ export function PwaProvider({ children }: { children: ReactNode }) {
     else window.addEventListener('load', register, { once: true });
   }, []);
 
+  // Pastille de l'icône : remise à zéro à l'ouverture du site public (l'administration la remet à jour elle-même)
+  useEffect(() => {
+    const nav = navigator as Navigator & { clearAppBadge?: () => Promise<void> };
+    const clear = () => {
+      if (document.visibilityState === 'visible' && !location.pathname.startsWith('/admin')) nav.clearAppBadge?.().catch(() => undefined);
+    };
+    clear();
+    document.addEventListener('visibilitychange', clear);
+    return () => document.removeEventListener('visibilitychange', clear);
+  }, []);
+
   // Barre d'état du téléphone aux couleurs de la boutique
   useEffect(() => {
     const color = site?.theme?.light?.primary;

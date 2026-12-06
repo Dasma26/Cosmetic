@@ -73,6 +73,8 @@ self.addEventListener('push', (event) => {
     tag: data.tag,
     data: { url: data.url || '/' },
   };
+  // Pastille sur l'icône de l'application installée (sans nombre : le nombre exact est recalculé à l'ouverture)
+  if (self.navigator && typeof self.navigator.setAppBadge === 'function') self.navigator.setAppBadge().catch(() => undefined);
   event.waitUntil(self.registration.showNotification(title, options));
 });
 
