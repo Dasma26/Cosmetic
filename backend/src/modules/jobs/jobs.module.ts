@@ -45,10 +45,16 @@ export class MaintenanceProcessor extends WorkerHost implements OnModuleInit {
     super();
   }
 
-  async onModuleInit() {
+  onModuleInit() {
+    // Sans await : si Redis est injoignable, l'API démarre quand même (les tâches reprennent dès que Redis répond)
+    void this.registerSchedules().catch((e: unknown) => this.logger.error(`Planification des tâches impossible (Redis ?) : ${e instanceof Error ? e.message : String(e)}`));
+  }
+
+  private async registerSchedules() {
     for (const s of SCHEDULES) {
       await this.queue.upsertJobScheduler(s.name, { every: s.every }, { name: s.name, opts: { removeOnComplete: 20, removeOnFail: 50 } });
     }
+    this.logger.log('Tâches planifiées enregistrées');
   }
 
   async process(job: Job): Promise<unknown> {
