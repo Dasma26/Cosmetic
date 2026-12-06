@@ -1,0 +1,262 @@
+import { InjectQueue } from '@nestjs/bullmq';
+import { BadRequestException, ConflictException, Injectable, Logger, NotImplementedException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Prisma } from '@prisma/client';
+import type { Queue } from 'bullmq';
+import { createHash, randomUUID } from 'crypto';
+import { PrismaService } from '../../prisma/prisma.service';
+import { DEFAULT_JOB_OPTIONS, QUEUE_MEDIA } from '../../queues';
+import { paged, paginate } from '../../common/utils';
+import { TenantsService } from '../tenants/tenants.service';
+import { ACCEPTED_MIME, ImageProcessorService, MediaEdits } from './image-processor.service';
+import { presentMedia, StoredVariant } from './media.presenter';
+import { StorageService } from './storage.service';
+
+const MAX_BYTES = 20 * 1024 * 1024;
+
+@Injectable()
+export class MediaService {
+  private readonly logger = new Logger(MediaService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly storage: StorageService,
+    private readonly images: ImageProcessorService,
+    private readonly tenants: TenantsService,
+    private readonly config: ConfigService,
+    @InjectQueue(QUEUE_MEDIA) private readonly queue: Queue,
+  ) {}
+
+  // ─── Envoi ─────────────────────────────────────────────────────────────────
+
+  async upload(tenantId: string, files: Express.Multer.File[], opts: { folder?: string; userId?: string; alt?: Record<string, string>; frame?: string; sync?: boolean; maxBytes?: number }) {
+    if (!files?.length) throw new BadRequestException('Aucun fichier reçu');
+    const results = [];
+    for (const file of files) {
+      if (!ACCEPTED_MIME.includes(file.mimetype)) throw new BadRequestException(`Format non pris en charge : ${file.originalname}`);
+      if (file.size > (opts.maxBytes ?? MAX_BYTES)) throw new BadRequestException(`${file.originalname} est trop volumineux (max ${Math.round((opts.maxBytes ?? MAX_BYTES) / 1024 / 1024)} Mo)`);
+
+      let normalized;
+      try {
+        normalized = await this.images.normalizeOriginal(file.buffer);
+      } catch {
+        throw new BadRequestException(
+          `Impossible de lire ${file.originalname}. Pour les photos iPhone (HEIC), activez « Le plus compatible » dans Réglages › Appareil photo › Formats.`,
+        );
+      }
+
+      const id = randomUUID();
+      const originalKey = `${tenantId}/originals/${id}.${normalized.ext}`;
+      await this.storage.put(originalKey, normalized.buffer, normalized.mimeType);
+
+      const media = await this.prisma.media.create({
+        data: {
+          tenantId,
+          folder: opts.folder || 'general',
+          originalKey,
+          originalName: file.originalname,
+          mimeType: normalized.mimeType,
+          width: normalized.width,
+          height: normalized.height,
+          sizeBytes: normalized.buffer.length,
+          checksum: createHash('sha1').update(normalized.buffer).digest('hex'),
+          alt: opts.alt ?? this.suggestAlt(file.originalname),
+          frame: opts.frame ?? 'ROUNDED',
+          uploadedById: opts.userId,
+          status: 'PROCESSING',
+        },
+      });
+      if (opts.sync) {
+        // Envois des clientes (photo d'inspiration) : traitement immédiat pour renvoyer les URL
+        await this.process(media.id);
+        results.push(this.present(await this.prisma.media.findUniqueOrThrow({ where: { id: media.id } })));
+      } else {
+        await this.queue.add('process', { mediaId: media.id }, DEFAULT_JOB_OPTIONS);
+        results.push(this.present(media));
+      }
+    }
+    return results;
+  }
+
+  // ─── Traitement (exécuté par la file media) ────────────────────────────────
+
+  async process(mediaId: string) {
+    const media = await this.prisma.media.findUnique({ where: { id: mediaId } });
+    if (!media) return;
+    const edits = (media.edits ?? {}) as MediaEdits & { cutoutKey?: string };
+    try {
+      const source = await this.storage.get(edits.cutoutKey ?? media.originalKey);
+      const watermark = edits.watermark ? await this.loadWatermark(media.tenantId) : null;
+      const variants = await this.images.renderVariants(source, edits, { x: media.focalX, y: media.focalY }, watermark);
+
+      const version = Date.now().toString(36);
+      const stored: StoredVariant[] = [];
+      for (const v of variants) {
+        const key = `${media.tenantId}/media/${media.id}/${version}-${v.size}.${v.format === 'jpeg' ? 'jpg' : v.format}`;
+        const url = await this.storage.put(key, v.buffer, `image/${v.format}`);
+        stored.push({ size: v.size, format: v.format, key, url, width: v.width, height: v.height });
+      }
+      const previous = (media.variants as unknown as StoredVariant[]) ?? [];
+      await this.prisma.media.update({ where: { id: mediaId }, data: { variants: stored as unknown as Prisma.InputJsonValue, status: 'READY' } });
+      await Promise.all(previous.map((p) => this.storage.delete(p.key)));
+    } catch (e) {
+      this.logger.error(`Traitement de ${mediaId} échoué : ${(e as Error).message}`);
+      await this.prisma.media.update({ where: { id: mediaId }, data: { status: 'FAILED' } });
+      throw e;
+    }
+  }
+
+  // ─── Édition ───────────────────────────────────────────────────────────────
+
+  async updateEdits(tenantId: string, id: string, edits: MediaEdits, focal?: { x: number; y: number }) {
+    const media = await this.getOwned(tenantId, id);
+    const current = (media.edits ?? {}) as Record<string, unknown>;
+    const next = { ...edits, ...(current.cutoutKey ? { cutoutKey: current.cutoutKey } : {}) };
+    const updated = await this.prisma.media.update({
+      where: { id },
+      data: {
+        edits: next as Prisma.InputJsonValue,
+        focalX: focal ? clamp01(focal.x) : undefined,
+        focalY: focal ? clamp01(focal.y) : undefined,
+        status: 'PROCESSING',
+      },
+    });
+    await this.queue.add('process', { mediaId: id }, DEFAULT_JOB_OPTIONS);
+    return this.present(updated);
+  }
+
+  /** Retour à la photo d'origine (aucune retouche, détourage annulé) */
+  async resetEdits(tenantId: string, id: string) {
+    const media = await this.getOwned(tenantId, id);
+    const cutoutKey = (media.edits as Record<string, string> | null)?.cutoutKey;
+    if (cutoutKey) await this.storage.delete(cutoutKey);
+    const updated = await this.prisma.media.update({ where: { id }, data: { edits: {}, focalX: 0.5, focalY: 0.5, status: 'PROCESSING' } });
+    await this.queue.add('process', { mediaId: id }, DEFAULT_JOB_OPTIONS);
+    return this.present(updated);
+  }
+
+  /** Détourage IA (remove.bg) puis fond blanc, rose pâle ou transparent */
+  async removeBackground(tenantId: string, id: string, background: string | null) {
+    const apiKey = this.config.get<string>('REMOVE_BG_API_KEY');
+    if (!apiKey) throw new NotImplementedException('Détourage non configuré (clé REMOVE_BG_API_KEY manquante)');
+    const media = await this.getOwned(tenantId, id);
+    const original = await this.storage.get(media.originalKey);
+
+    const form = new FormData();
+    form.append('image_file', new Blob([new Uint8Array(original)]), 'image.jpg');
+    form.append('size', 'auto');
+    form.append('format', 'png');
+    const res = await fetch('https://api.remove.bg/v1.0/removebg', { method: 'POST', headers: { 'X-Api-Key': apiKey }, body: form });
+    if (!res.ok) throw new BadRequestException(`Détourage impossible (${res.status})`);
+    const cutout = Buffer.from(await res.arrayBuffer());
+
+    const cutoutKey = `${tenantId}/originals/${id}-cutout.png`;
+    await this.storage.put(cutoutKey, await this.images.onBackground(cutout, null), 'image/png');
+    const edits = { ...((media.edits as object) ?? {}), cutoutKey, background: background ?? undefined };
+    const updated = await this.prisma.media.update({ where: { id }, data: { edits, status: 'PROCESSING' } });
+    await this.queue.add('process', { mediaId: id }, DEFAULT_JOB_OPTIONS);
+    return this.present(updated);
+  }
+
+  async updateMeta(tenantId: string, id: string, data: { alt?: Record<string, string>; folder?: string; frame?: string }) {
+    await this.getOwned(tenantId, id);
+    return this.present(await this.prisma.media.update({ where: { id }, data }));
+  }
+
+  // ─── Bibliothèque ──────────────────────────────────────────────────────────
+
+  async list(tenantId: string, q: { folder?: string; q?: string; page?: number; pageSize?: number; missingAlt?: boolean }) {
+    const { skip, take, page, pageSize } = paginate(q.page, q.pageSize ?? 40);
+    const where: Prisma.MediaWhereInput = {
+      tenantId,
+      ...(q.folder ? { folder: q.folder } : {}),
+      ...(q.q ? { originalName: { contains: q.q, mode: 'insensitive' } } : {}),
+    };
+    const [items, total] = await Promise.all([
+      this.prisma.media.findMany({ where, orderBy: { createdAt: 'desc' }, skip, take }),
+      this.prisma.media.count({ where }),
+    ]);
+    const tenant = await this.tenants.getById(tenantId);
+    let presented = items.map((m) => ({ ...this.present(m), missingAlt: tenant.locales.filter((l) => !(m.alt as Record<string, string>)?.[l]) }));
+    if (q.missingAlt) presented = presented.filter((m) => m.missingAlt.length > 0);
+    return paged(presented, total, page, pageSize);
+  }
+
+  async folders(tenantId: string) {
+    const rows = await this.prisma.media.groupBy({ by: ['folder'], where: { tenantId }, _count: { _all: true }, orderBy: { folder: 'asc' } });
+    return rows.map((r) => ({ folder: r.folder, count: r._count._all }));
+  }
+
+  async get(tenantId: string, id: string) {
+    const media = await this.getOwned(tenantId, id);
+    return { ...this.present(media), originalName: media.originalName, edits: media.edits, folder: media.folder, sizeBytes: media.sizeBytes, usages: await this.usages(tenantId, id) };
+  }
+
+  /** Pages et fiches qui utilisent l'image */
+  async usages(tenantId: string, id: string) {
+    const [products, services, gallery, pages] = await Promise.all([
+      this.prisma.productImage.findMany({ where: { mediaId: id }, include: { product: { select: { id: true, name: true, slug: true } } } }),
+      this.prisma.serviceImage.findMany({ where: { mediaId: id }, include: { service: { select: { id: true, name: true, slug: true } } } }),
+      this.prisma.galleryItem.findMany({ where: { mediaId: id }, select: { id: true } }),
+      this.prisma.$queryRaw<{ id: string; slug: string; title: unknown }[]>(
+        Prisma.sql`SELECT id, slug, title FROM "Page" WHERE "tenantId" = ${tenantId} AND blocks::text LIKE ${'%' + id + '%'}`,
+      ),
+    ]);
+    return [
+      ...products.map((p) => ({ type: 'product', id: p.product.id, name: p.product.name, slug: p.product.slug })),
+      ...services.map((s) => ({ type: 'service', id: s.service.id, name: s.service.name, slug: s.service.slug })),
+      ...gallery.map((g) => ({ type: 'gallery', id: g.id })),
+      ...pages.map((p) => ({ type: 'page', id: p.id, name: p.title, slug: p.slug })),
+    ];
+  }
+
+  async remove(tenantId: string, id: string, force = false) {
+    const media = await this.getOwned(tenantId, id);
+    const usages = await this.usages(tenantId, id);
+    if (usages.length && !force) throw new ConflictException({ message: 'Image utilisée ailleurs', usages });
+    const variants = (media.variants as unknown as StoredVariant[]) ?? [];
+    const cutoutKey = (media.edits as Record<string, string> | null)?.cutoutKey;
+    await this.prisma.media.delete({ where: { id } });
+    await Promise.all([media.originalKey, cutoutKey, ...variants.map((v) => v.key)].filter(Boolean).map((k) => this.storage.delete(k!)));
+    return { deleted: true };
+  }
+
+  present(media: Parameters<typeof presentMedia>[0]) {
+    return presentMedia(media)!;
+  }
+
+  // ─── Interne ───────────────────────────────────────────────────────────────
+
+  private async getOwned(tenantId: string, id: string) {
+    const media = await this.prisma.media.findFirst({ where: { id, tenantId } });
+    if (!media) throw new BadRequestException('Image introuvable');
+    return media;
+  }
+
+  /** Texte alternatif proposé à partir du nom de fichier, à corriger par l'administratrice */
+  private suggestAlt(filename: string): Record<string, string> {
+    const base = filename
+      .replace(/\.[a-z0-9]+$/i, '')
+      .replace(/^(img|dsc|pxl|image|photo)[-_]?\d*/i, '')
+      .replace(/[-_]+/g, ' ')
+      .replace(/\d{6,}/g, '')
+      .trim();
+    return base.length > 2 ? { fr: base, en: base } : {};
+  }
+
+  private async loadWatermark(tenantId: string): Promise<Buffer | null> {
+    const settings = await this.tenants.getSettings(tenantId);
+    const url = (settings.branding.watermarkUrl ?? settings.branding.logoUrl) as string | undefined;
+    if (!url) return null;
+    try {
+      const res = await fetch(url);
+      return res.ok ? Buffer.from(await res.arrayBuffer()) : null;
+    } catch {
+      return null;
+    }
+  }
+}
+
+function clamp01(n: number) {
+  return Math.min(1, Math.max(0, Number(n) || 0.5));
+}

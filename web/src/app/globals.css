@@ -1,0 +1,319 @@
+@import "tailwindcss";
+@import "@fontsource-variable/playfair-display";
+@import "@fontsource-variable/jost";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+/* ─────────────────────────────────────────────────────────────
+   Jetons de thème. Les valeurs ci-dessous sont les valeurs par défaut
+   de la marque ; elles sont remplacées au chargement par celles de
+   /site/config (réglages > Apparence), donc rien n'est figé dans le code.
+   ───────────────────────────────────────────────────────────── */
+:root {
+  --c-canvas: #ffffff;
+  --c-surface: #fbf5f3;
+  --c-soft: #f7eae6;
+  --c-ink: #2b1e1f;
+  --c-muted: #6f5b5c;
+  --c-primary: #905c5d;
+  --c-primary-hover: #7a4a4b;
+  --c-on-primary: #ffffff;
+  --c-line: #ebdcd8;
+  --c-ok: #3e7d5a;
+  --c-warn: #b7791f;
+  --c-bad: #b3413f;
+  --r-card: 20px;
+  --r-button: 999px;
+  --r-input: 14px;
+  --font-heading: "Playfair Display Variable", "Playfair Display", Georgia, serif;
+  --font-body: "Jost Variable", "Jost", system-ui, sans-serif;
+  color-scheme: light;
+}
+
+.dark {
+  --c-canvas: #151112;
+  --c-surface: #1f1819;
+  --c-soft: #2a2022;
+  --c-ink: #f3e9e7;
+  --c-muted: #bfa9aa;
+  --c-primary: #c48f90;
+  --c-primary-hover: #d4a5a6;
+  --c-on-primary: #151112;
+  --c-line: #3a2d2f;
+  --c-ok: #6fb08a;
+  --c-warn: #d9a350;
+  --c-bad: #d9706e;
+  color-scheme: dark;
+}
+
+@theme inline {
+  --color-canvas: var(--c-canvas);
+  --color-surface: var(--c-surface);
+  --color-soft: var(--c-soft);
+  --color-ink: var(--c-ink);
+  --color-muted: var(--c-muted);
+  --color-primary: var(--c-primary);
+  --color-primary-hover: var(--c-primary-hover);
+  --color-on-primary: var(--c-on-primary);
+  --color-line: var(--c-line);
+  --color-ok: var(--c-ok);
+  --color-warn: var(--c-warn);
+  --color-bad: var(--c-bad);
+  --font-sans: var(--font-body);
+  --font-heading: var(--font-heading);
+  --animate-shimmer: shimmer 1.6s linear infinite;
+  --animate-float: float 6s ease-in-out infinite;
+  --animate-pop: pop 0.28s cubic-bezier(0.2, 0.9, 0.3, 1.2);
+  @keyframes shimmer {
+    from { background-position: 200% 0; }
+    to { background-position: -200% 0; }
+  }
+  @keyframes float {
+    0%, 100% { transform: translateY(0); }
+    50% { transform: translateY(-8px); }
+  }
+  @keyframes pop {
+    from { transform: scale(0.92); opacity: 0; }
+    to { transform: scale(1); opacity: 1; }
+  }
+}
+
+html {
+  -webkit-text-size-adjust: 100%;
+  scroll-behavior: smooth;
+}
+
+body {
+  background: var(--c-canvas);
+  color: var(--c-ink);
+  font-family: var(--font-body);
+  -webkit-font-smoothing: antialiased;
+  min-height: 100dvh;
+  overflow-x: hidden;
+}
+
+h1, h2, h3, .font-heading {
+  font-family: var(--font-heading);
+  letter-spacing: -0.01em;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--c-primary) 28%, transparent);
+}
+
+:focus-visible {
+  outline: 2px solid var(--c-primary);
+  outline-offset: 2px;
+}
+
+/* Barres de défilement discrètes */
+* {
+  scrollbar-width: thin;
+  scrollbar-color: color-mix(in srgb, var(--c-primary) 35%, transparent) transparent;
+}
+
+@layer components {
+  .card {
+    border-radius: var(--r-card);
+    border: 1px solid var(--c-line);
+    background: var(--c-canvas);
+    box-shadow: 0 1px 2px color-mix(in srgb, var(--c-ink) 6%, transparent);
+  }
+  .card-soft {
+    border-radius: var(--r-card);
+    background: var(--c-surface);
+    border: 1px solid var(--c-line);
+  }
+  .card-hover {
+    transition: transform 0.25s ease, box-shadow 0.25s ease, border-color 0.25s ease;
+  }
+  .card-hover:hover {
+    transform: translateY(-3px);
+    border-color: color-mix(in srgb, var(--c-primary) 45%, var(--c-line));
+    box-shadow: 0 14px 34px -14px color-mix(in srgb, var(--c-primary) 45%, transparent);
+  }
+  .input {
+    width: 100%;
+    border-radius: var(--r-input);
+    border: 1px solid var(--c-line);
+    background: var(--c-canvas);
+    color: var(--c-ink);
+    padding: 0.65rem 0.9rem;
+    font-size: 0.95rem;
+    line-height: 1.35;
+    transition: border-color 0.2s, box-shadow 0.2s, background 0.2s;
+  }
+  .input::placeholder {
+    color: color-mix(in srgb, var(--c-muted) 70%, transparent);
+  }
+  .input:focus {
+    outline: none;
+    border-color: var(--c-primary);
+    box-shadow: 0 0 0 3px color-mix(in srgb, var(--c-primary) 18%, transparent);
+  }
+  /* Champ verrouillé : fiche enregistrée tant que « Modifier » n'est pas pressé */
+  .input:disabled,
+  .input[readonly] {
+    background: var(--c-surface);
+    color: var(--c-ink);
+    opacity: 1;
+    cursor: default;
+    border-style: dashed;
+  }
+  .btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 0.5rem;
+    border-radius: var(--r-button);
+    padding: 0.62rem 1.25rem;
+    font-weight: 500;
+    font-size: 0.92rem;
+    line-height: 1.2;
+    transition: transform 0.15s ease, background 0.2s, border-color 0.2s, opacity 0.2s, box-shadow 0.2s;
+    cursor: pointer;
+    user-select: none;
+    white-space: nowrap;
+  }
+  .btn:active:not(:disabled) {
+    transform: scale(0.97);
+  }
+  .btn:disabled {
+    opacity: 0.55;
+    cursor: not-allowed;
+  }
+  .btn-primary {
+    background: var(--c-primary);
+    color: var(--c-on-primary);
+    box-shadow: 0 8px 20px -10px var(--c-primary);
+  }
+  .btn-primary:hover:not(:disabled) {
+    background: var(--c-primary-hover);
+  }
+  .btn-outline {
+    border: 1px solid var(--c-line);
+    background: var(--c-canvas);
+    color: var(--c-ink);
+  }
+  .btn-outline:hover:not(:disabled) {
+    border-color: var(--c-primary);
+    color: var(--c-primary);
+  }
+  .btn-ghost {
+    color: var(--c-ink);
+  }
+  .btn-ghost:hover:not(:disabled) {
+    background: var(--c-soft);
+  }
+  .btn-danger {
+    background: var(--c-bad);
+    color: #fff;
+  }
+  .btn-danger:hover:not(:disabled) {
+    filter: brightness(0.92);
+  }
+  .btn-sm {
+    padding: 0.4rem 0.85rem;
+    font-size: 0.82rem;
+  }
+  .btn-icon {
+    padding: 0.55rem;
+    border-radius: 999px;
+  }
+  .skeleton {
+    border-radius: 12px;
+    background: linear-gradient(100deg, var(--c-soft) 30%, color-mix(in srgb, var(--c-soft) 40%, var(--c-canvas)) 50%, var(--c-soft) 70%);
+    background-size: 200% 100%;
+    animation: var(--animate-shimmer);
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 0.35rem;
+    border-radius: 999px;
+    padding: 0.2rem 0.65rem;
+    font-size: 0.75rem;
+    font-weight: 500;
+    border: 1px solid transparent;
+  }
+  .label {
+    display: block;
+    font-size: 0.78rem;
+    font-weight: 500;
+    color: var(--c-muted);
+    margin-bottom: 0.3rem;
+  }
+  .prose-sm-dasma p {
+    margin-bottom: 0.75rem;
+  }
+  /* Contenu HTML rédigé dans l'administration (pages, descriptions produit) */
+  .rich {
+    line-height: 1.75;
+    color: var(--c-ink);
+  }
+  .rich > * + * {
+    margin-top: 1rem;
+  }
+  .rich h1,
+  .rich h2,
+  .rich h3,
+  .rich h4 {
+    font-family: var(--font-heading);
+    font-weight: 600;
+    line-height: 1.25;
+    margin-top: 1.75rem;
+  }
+  .rich h1 { font-size: 2rem; }
+  .rich h2 { font-size: 1.6rem; }
+  .rich h3 { font-size: 1.25rem; }
+  .rich a {
+    color: var(--c-primary);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+  .rich ul,
+  .rich ol {
+    padding-left: 1.4rem;
+  }
+  .rich ul { list-style: disc; }
+  .rich ol { list-style: decimal; }
+  .rich li + li { margin-top: 0.35rem; }
+  .rich blockquote {
+    border-left: 3px solid var(--c-primary);
+    padding-left: 1rem;
+    color: var(--c-muted);
+    font-style: italic;
+  }
+  .rich img {
+    border-radius: var(--r-card);
+    max-width: 100%;
+    height: auto;
+  }
+  .rich table {
+    width: 100%;
+    border-collapse: collapse;
+    font-size: 0.92rem;
+  }
+  .rich th,
+  .rich td {
+    border: 1px solid var(--c-line);
+    padding: 0.5rem 0.75rem;
+    text-align: left;
+  }
+  .scrollbar-none::-webkit-scrollbar { display: none; }
+  .scrollbar-none { scrollbar-width: none; }
+}
+
+/* Réduit les animations si la personne le demande */
+@media (prefers-reduced-motion: reduce) {
+  *, *::before, *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+    scroll-behavior: auto !important;
+  }
+}
+
+/* Impression des bons de préparation / factures */
+@media print {
+  .no-print { display: none !important; }
+}

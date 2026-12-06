@@ -1,0 +1,628 @@
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { Prisma, Tenant } from '@prisma/client';
+import { DateTime } from 'luxon';
+import { PrismaService } from '../../prisma/prisma.service';
+import type { AuthUser } from '../../common/types';
+import { nextNumber, paged, paginate, t } from '../../common/utils';
+import { NotificationsService } from '../notifications/notifications.service';
+import { StripeService } from '../payments/stripe.service';
+import { TenantsService } from '../tenants/tenants.service';
+import { AvailabilityService } from './availability.service';
+import type { AdminCancelAppointmentDto, AdminCreateAppointmentDto, AdminMoveDto, AgendaQuery, CreateAppointmentDto } from './booking.dto';
+import { buildIcs, googleCalendarUrl, icsToken } from './ics.util';
+import { ServicesService } from './services.service';
+
+const INCLUDE = { service: true } satisfies Prisma.AppointmentInclude;
+type AppointmentFull = Prisma.AppointmentGetPayload<{ include: typeof INCLUDE }>;
+
+const OPEN_STATUSES = ['PENDING_PAYMENT', 'PENDING', 'CONFIRMED'];
+
+@Injectable()
+export class BookingService {
+  private readonly logger = new Logger(BookingService.name);
+
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly config: ConfigService,
+    private readonly tenants: TenantsService,
+    private readonly services: ServicesService,
+    private readonly availability: AvailabilityService,
+    private readonly stripe: StripeService,
+    private readonly notifications: NotificationsService,
+  ) {}
+
+  // ═══════════════════════════ Réservation (cliente) ══════════════════════════
+
+  /**
+   * Parcours : prestation → options → créneau → photo d'inspiration / notes → compte → acompte → confirmation.
+   * Le créneau est revérifié et réservé dans une transaction verrouillée : aucun double rendez-vous possible.
+   * Avec acompte, le créneau reste bloqué pendant le délai de paiement puis est libéré automatiquement.
+   */
+  async create(tenant: Tenant, user: AuthUser | undefined, dto: CreateAppointmentDto) {
+    const settings = await this.tenants.getSettings(tenant.id);
+    if (!this.tenants.isModuleEnabled(tenant, 'booking')) throw new ForbiddenException('La prise de rendez-vous est désactivée');
+    if (settings.vacation.enabled) throw new ForbiddenException(settings.vacation.message ? t(settings.vacation.message, 'fr') : 'Les rendez-vous sont suspendus pour le moment');
+    if (!dto.acceptTerms) throw new BadRequestException('Vous devez accepter les conditions de rendez-vous');
+    if (!user) throw new UnauthorizedException('Connectez-vous ou créez un compte pour réserver');
+
+    const profile = await this.prisma.user.findUniqueOrThrow({ where: { id: user.id } });
+    const phone = dto.phone?.trim() || profile.phone;
+    if (!phone) throw new BadRequestException('Un numéro de téléphone est nécessaire pour confirmer votre rendez-vous');
+    if (dto.phone && !profile.phone) await this.prisma.user.update({ where: { id: profile.id }, data: { phone } });
+
+    const quote = await this.services.quote(tenant.id, dto.serviceId, dto.optionIds);
+    const startAt = new Date(dto.startAt);
+    if (Number.isNaN(startAt.getTime())) throw new BadRequestException('Créneau invalide');
+    const dims = { durationMinutes: quote.durationMinutes, bufferMinutes: quote.bufferMinutes };
+    const endAt = new Date(startAt.getTime() + dims.durationMinutes * 60_000);
+    const blockedUntil = new Date(endAt.getTime() + dims.bufferMinutes * 60_000);
+    const locale = dto.locale && tenant.locales.includes(dto.locale) ? dto.locale : profile.locale;
+    const needsDeposit = quote.depositCents > 0;
+    const holdMinutes = settings.booking.holdMinutes;
+
+    const appointment = await this.prisma.$transaction(async (tx) => {
+      await this.availability.lock(tx, tenant.id);
+      if (!(await this.availability.assertSlotFree(tx, tenant, startAt, dims))) {
+        throw new ConflictException('Ce créneau vient d’être réservé. Merci d’en choisir un autre.');
+      }
+      const number = await nextNumber(tx, tenant.id, 'appointment', 'RDV');
+      return tx.appointment.create({
+        data: {
+          tenantId: tenant.id,
+          number,
+          serviceId: quote.service.id,
+          userId: user.id,
+          customerName: `${profile.firstName ?? ''} ${profile.lastName ?? ''}`.trim() || profile.email,
+          customerEmail: profile.email,
+          customerPhone: phone,
+          locale,
+          startAt,
+          endAt,
+          blockedUntil,
+          status: needsDeposit ? 'PENDING_PAYMENT' : settings.booking.autoConfirm ? 'CONFIRMED' : 'PENDING',
+          options: quote.optionsSnapshot as unknown as Prisma.InputJsonValue,
+          priceCents: quote.priceCents,
+          depositCents: quote.depositCents,
+          holdExpiresAt: needsDeposit ? new Date(Date.now() + holdMinutes * 60_000) : null,
+          customerNotes: dto.customerNotes,
+          inspirationUrls: dto.inspirationUrls ?? [],
+          source: 'ONLINE',
+        },
+        include: INCLUDE,
+      });
+    });
+
+    if (!needsDeposit) {
+      await this.afterBooked(appointment.id);
+      return { appointment: await this.presentOne(appointment.id), payment: { required: false } };
+    }
+
+    if (!this.stripe.enabled) {
+      return { appointment: await this.presentOne(appointment.id), payment: { required: true, simulated: true, expiresAt: appointment.holdExpiresAt } };
+    }
+    try {
+      const intent = await this.stripe.createPaymentIntent(
+        {
+          amountCents: quote.depositCents,
+          currency: tenant.currency,
+          description: `${tenant.name} — acompte ${appointment.number}`,
+          metadata: { type: 'appointment', appointmentId: appointment.id, tenantId: tenant.id, number: appointment.number },
+          idempotencyKey: `appointment_${appointment.id}`,
+        },
+        tenant.stripeAccountId,
+      );
+      await this.prisma.appointment.update({ where: { id: appointment.id }, data: { stripePaymentIntentId: intent.id } });
+      return {
+        appointment: await this.presentOne(appointment.id),
+        payment: { required: true, clientSecret: intent.client_secret, publishableKey: this.stripe.publishableKey, stripeAccount: tenant.stripeAccountId, expiresAt: appointment.holdExpiresAt },
+      };
+    } catch (e) {
+      await this.prisma.appointment.update({ where: { id: appointment.id }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelReason: 'Erreur de paiement', holdExpiresAt: null } });
+      throw e;
+    }
+  }
+
+  /** Mode développement sans Stripe */
+  async simulateDeposit(tenantId: string, id: string, userId: string) {
+    if (this.stripe.enabled || this.config.get('NODE_ENV') === 'production') throw new ForbiddenException('Simulation indisponible');
+    const a = await this.prisma.appointment.findFirst({ where: { id, tenantId, userId } });
+    if (!a) throw new NotFoundException('Rendez-vous introuvable');
+    await this.markDepositPaid(a.id, `sim_${a.id}`);
+    return { paid: true };
+  }
+
+  /** Webhook Stripe : acompte réglé — idempotent */
+  async markDepositPaid(appointmentId: string, paymentIntentId?: string) {
+    const a = await this.prisma.appointment.findUnique({ where: { id: appointmentId }, include: INCLUDE });
+    if (!a) return;
+    const tenant = await this.tenants.getById(a.tenantId);
+    const settings = await this.tenants.getSettings(a.tenantId);
+    const nextStatus = settings.booking.autoConfirm ? 'CONFIRMED' : 'PENDING';
+
+    if (a.status === 'PENDING_PAYMENT') {
+      await this.prisma.appointment.update({
+        where: { id: a.id },
+        data: { status: nextStatus, depositPaidCents: a.depositCents, holdExpiresAt: null, stripePaymentIntentId: paymentIntentId ?? a.stripePaymentIntentId },
+      });
+      await this.afterBooked(a.id);
+      return;
+    }
+    if (a.status === 'CANCELLED' && a.depositPaidCents === 0) {
+      // Paiement arrivé après la libération du créneau : on le reprend s'il est toujours libre, sinon remboursement
+      const dims = { durationMinutes: Math.round((a.endAt.getTime() - a.startAt.getTime()) / 60_000), bufferMinutes: Math.round((a.blockedUntil.getTime() - a.endAt.getTime()) / 60_000) };
+      const reinstated = await this.prisma.$transaction(async (tx) => {
+        await this.availability.lock(tx, a.tenantId);
+        if (!(await this.availability.assertSlotFree(tx, tenant, a.startAt, dims, a.id))) return false;
+        await tx.appointment.update({
+          where: { id: a.id },
+          data: { status: nextStatus, cancelledAt: null, cancelReason: null, depositPaidCents: a.depositCents, holdExpiresAt: null, stripePaymentIntentId: paymentIntentId ?? a.stripePaymentIntentId },
+        });
+        return true;
+      });
+      if (reinstated) return this.afterBooked(a.id);
+      await this.prisma.appointment.update({ where: { id: a.id }, data: { depositPaidCents: a.depositCents, stripePaymentIntentId: paymentIntentId ?? a.stripePaymentIntentId } });
+      const refunded = await this.refundDeposit(a.id);
+      await this.notifyCustomer(a, 'appointment.cancelled', { refundCents: refunded });
+    }
+  }
+
+  private async afterBooked(appointmentId: string) {
+    const a = await this.prisma.appointment.findUniqueOrThrow({ where: { id: appointmentId }, include: INCLUDE });
+    await this.notifyCustomer(a, a.status === 'CONFIRMED' ? 'appointment.confirmed' : 'appointment.requested');
+    await this.notifications.notifyAdmins(a.tenantId, 'admin.appointment.new', { appointment: this.templateAppointment(a), needsApproval: a.status === 'PENDING' }, { url: `/admin/agenda?rdv=${a.id}` });
+  }
+
+  // ═══════════════════════════ Annulation, report ═════════════════════════════
+
+  async cancelByCustomer(tenantId: string, userId: string, id: string, reason?: string) {
+    const a = await this.prisma.appointment.findFirst({ where: { id, tenantId, userId }, include: INCLUDE });
+    if (!a) throw new NotFoundException('Rendez-vous introuvable');
+    if (!OPEN_STATUSES.includes(a.status)) throw new BadRequestException('Ce rendez-vous ne peut plus être annulé');
+    const settings = await this.tenants.getSettings(tenantId);
+    const free = this.isFreeCancel(a, settings.booking.cancelNoticeHours);
+    // Politique configurable : annulation à temps → acompte remboursé (ou conservé selon le réglage) ; hors délai → acompte conservé
+    const refund = free && settings.booking.depositRefundableOnCancel;
+    await this.cancelInternal(a, { by: 'CUSTOMER', reason, refund, notify: true });
+    return { cancelled: true, depositRefunded: refund && a.depositPaidCents > 0, freeCancellation: free, presented: await this.presentOne(a.id) };
+  }
+
+  async rescheduleByCustomer(tenant: Tenant, userId: string, id: string, startAtIso: string) {
+    const a = await this.prisma.appointment.findFirst({ where: { id, tenantId: tenant.id, userId }, include: INCLUDE });
+    if (!a) throw new NotFoundException('Rendez-vous introuvable');
+    if (!['PENDING', 'CONFIRMED'].includes(a.status)) throw new BadRequestException('Ce rendez-vous ne peut plus être déplacé');
+    const settings = await this.tenants.getSettings(tenant.id);
+    if (!this.isFreeCancel(a, settings.booking.cancelNoticeHours)) {
+      throw new BadRequestException(`Le report n’est possible que jusqu’à ${settings.booking.cancelNoticeHours} h avant le rendez-vous. Contactez-nous.`);
+    }
+    await this.move(tenant, a, new Date(startAtIso), { strict: true });
+    const fresh = await this.prisma.appointment.findUniqueOrThrow({ where: { id }, include: INCLUDE });
+    await this.notifyCustomer(fresh, 'appointment.rescheduled');
+    await this.notifications.notifyAdmins(tenant.id, 'admin.appointment.moved', { appointment: this.templateAppointment(fresh) }, { url: `/admin/agenda?rdv=${id}` });
+    return this.presentOne(id);
+  }
+
+  private async move(tenant: Tenant, a: AppointmentFull, startAt: Date, opts: { strict: boolean }) {
+    if (Number.isNaN(startAt.getTime())) throw new BadRequestException('Créneau invalide');
+    const durMin = Math.round((a.endAt.getTime() - a.startAt.getTime()) / 60_000);
+    const bufMin = Math.round((a.blockedUntil.getTime() - a.endAt.getTime()) / 60_000);
+    const dims = { durationMinutes: durMin, bufferMinutes: bufMin };
+    await this.prisma.$transaction(async (tx) => {
+      await this.availability.lock(tx, tenant.id);
+      const free = opts.strict ? await this.availability.assertSlotFree(tx, tenant, startAt, dims, a.id) : await this.availability.isFreeForAdmin(tx, tenant, startAt, dims, a.id);
+      if (!free) throw new ConflictException('Ce créneau n’est pas disponible');
+      const endAt = new Date(startAt.getTime() + durMin * 60_000);
+      await tx.appointment.update({
+        where: { id: a.id },
+        data: { startAt, endAt, blockedUntil: new Date(endAt.getTime() + bufMin * 60_000), remindersSent: [] },
+      });
+    });
+    // Le créneau libéré peut intéresser la liste d'attente
+    await this.notifyWaitlist(a.tenantId, a.serviceId, a.startAt);
+  }
+
+  /** Annulation commune : libère le créneau, rembourse l'acompte si demandé, prévient la cliente, relance la liste d'attente */
+  private async cancelInternal(a: AppointmentFull, opts: { by: 'CUSTOMER' | 'ADMIN' | 'SYSTEM'; reason?: string; refund: boolean; notify: boolean; declined?: boolean }) {
+    await this.prisma.appointment.update({ where: { id: a.id }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelReason: opts.reason ?? null, holdExpiresAt: null } });
+    if (a.status === 'PENDING_PAYMENT' && a.stripePaymentIntentId) {
+      const tenant = await this.tenants.getById(a.tenantId);
+      await this.stripe.cancelPaymentIntent(a.stripePaymentIntentId, tenant.stripeAccountId);
+    }
+    const refunded = opts.refund && a.depositPaidCents > 0 ? await this.refundDeposit(a.id) : 0;
+    const fresh = await this.prisma.appointment.findUniqueOrThrow({ where: { id: a.id }, include: INCLUDE });
+    if (opts.notify && a.status !== 'PENDING_PAYMENT') {
+      await this.notifyCustomer(fresh, opts.declined ? 'appointment.declined' : 'appointment.cancelled', { reason: opts.reason, refundCents: refunded });
+    }
+    if (opts.by === 'CUSTOMER') {
+      await this.notifications.notifyAdmins(a.tenantId, 'admin.appointment.cancelled', { appointment: this.templateAppointment(fresh) }, { url: `/admin/agenda?rdv=${a.id}` });
+    }
+    await this.notifyWaitlist(a.tenantId, a.serviceId, a.startAt);
+  }
+
+  private async refundDeposit(appointmentId: string): Promise<number> {
+    const a = await this.prisma.appointment.findUniqueOrThrow({ where: { id: appointmentId } });
+    const refundable = a.depositPaidCents - a.depositRefundedCents;
+    if (refundable <= 0) return 0;
+    if (this.stripe.enabled && a.stripePaymentIntentId && !a.stripePaymentIntentId.startsWith('sim_')) {
+      const tenant = await this.tenants.getById(a.tenantId);
+      await this.stripe.refund(a.stripePaymentIntentId, refundable, { appointmentId: a.id, nonce: String(a.depositRefundedCents) }, tenant.stripeAccountId);
+    }
+    await this.prisma.appointment.update({ where: { id: a.id }, data: { depositRefundedCents: { increment: refundable } } });
+    return refundable;
+  }
+
+  /** Libère les créneaux dont l'acompte n'a pas été réglé à temps (tâche planifiée) */
+  async expireHolds(): Promise<number> {
+    const stale = await this.prisma.appointment.findMany({ where: { status: 'PENDING_PAYMENT', holdExpiresAt: { lt: new Date() } }, include: INCLUDE });
+    for (const a of stale) {
+      await this.cancelInternal(a, { by: 'SYSTEM', reason: 'Acompte non réglé dans le délai imparti', refund: false, notify: false }).catch((e) => this.logger.warn(`Expiration RDV ${a.number} : ${(e as Error).message}`));
+    }
+    return stale.length;
+  }
+
+  // ═══════════════════════════ Rappels ════════════════════════════════════════
+
+  /** Rappels automatiques (J-1 et H-2 par défaut) par e-mail + notification push, une seule fois chacun */
+  async sendReminders(): Promise<number> {
+    const now = Date.now();
+    const upcoming = await this.prisma.appointment.findMany({
+      where: { status: 'CONFIRMED', startAt: { gt: new Date(now), lte: new Date(now + 49 * 3_600_000) } },
+      include: INCLUDE,
+    });
+    let sent = 0;
+    for (const a of upcoming) {
+      const settings = await this.tenants.getSettings(a.tenantId);
+      for (const minutes of settings.booking.reminders as number[]) {
+        const key = String(minutes);
+        const triggerAt = a.startAt.getTime() - minutes * 60_000;
+        if (now < triggerAt || a.remindersSent.includes(key)) continue;
+        // Réservation faite après l'heure du rappel (ex. RDV pris 5 h à l'avance pour le rappel J-1) : inutile
+        const skip = a.createdAt.getTime() > triggerAt;
+        const claimed = await this.prisma.appointment.updateMany({ where: { id: a.id, NOT: { remindersSent: { has: key } } }, data: { remindersSent: { push: key } } });
+        if (!claimed.count || skip) continue;
+        await this.notifyCustomer(a, 'appointment.reminder', { when: this.whenLabel(a, minutes) });
+        sent++;
+      }
+    }
+    return sent;
+  }
+
+  private whenLabel(a: AppointmentFull, minutes: number) {
+    const en = a.locale === 'en';
+    if (minutes >= 1440) return en ? 'tomorrow' : 'demain';
+    return en ? 'today' : 'aujourd’hui';
+  }
+
+  // ═══════════════════════════ Liste d'attente ════════════════════════════════
+
+  async joinWaitlist(tenant: Tenant, dto: { serviceId: string; date: string; email: string; locale?: string }, userId?: string) {
+    const service = await this.prisma.service.findFirst({ where: { id: dto.serviceId, tenantId: tenant.id, isActive: true } });
+    if (!service) throw new NotFoundException('Prestation introuvable');
+    await this.prisma.waitlistEntry.upsert({
+      where: { serviceId_email_date: { serviceId: dto.serviceId, email: dto.email.toLowerCase(), date: dto.date } },
+      create: { tenantId: tenant.id, serviceId: dto.serviceId, email: dto.email.toLowerCase(), date: dto.date, userId, locale: dto.locale ?? tenant.defaultLocale },
+      update: { notifiedAt: null },
+    });
+    return { joined: true };
+  }
+
+  private async notifyWaitlist(tenantId: string, serviceId: string, freedStart: Date) {
+    try {
+      const tenant = await this.tenants.getById(tenantId);
+      if (freedStart.getTime() < Date.now()) return;
+      const date = DateTime.fromJSDate(freedStart, { zone: tenant.timezone }).toISODate()!;
+      const entries = await this.prisma.waitlistEntry.findMany({ where: { tenantId, serviceId, date, notifiedAt: null } });
+      if (!entries.length) return;
+      const service = await this.prisma.service.findUniqueOrThrow({ where: { id: serviceId } });
+      for (const entry of entries) {
+        await this.notifications.notify(
+          tenantId,
+          'waitlist.available',
+          { userId: entry.userId, email: entry.email, locale: entry.locale },
+          {
+            serviceName: t(service.name, entry.locale),
+            date: DateTime.fromISO(date).setLocale(entry.locale).toLocaleString({ weekday: 'long', day: 'numeric', month: 'long' }),
+            bookingUrl: await this.tenants.webUrl(tenantId, `/rendez-vous?service=${service.slug}&date=${date}`),
+          },
+          { category: 'appointments', url: `/rendez-vous?service=${service.slug}&date=${date}` },
+        );
+        await this.prisma.waitlistEntry.update({ where: { id: entry.id }, data: { notifiedAt: new Date() } });
+      }
+    } catch (e) {
+      this.logger.warn(`Liste d'attente non notifiée : ${(e as Error).message}`);
+    }
+  }
+
+  // ═══════════════════════════ Admin : agenda ═════════════════════════════════
+
+  async agenda(tenantId: string, q: AgendaQuery) {
+    const from = q.from ? new Date(q.from) : DateTime.now().startOf('month').toJSDate();
+    const to = q.to ? new Date(q.to) : DateTime.now().endOf('month').toJSDate();
+    const where: Prisma.AppointmentWhereInput = {
+      tenantId,
+      startAt: { gte: from, lte: to },
+      ...(q.status?.length ? { status: { in: q.status as Prisma.EnumAppointmentStatusFilter['in'] } } : { status: { not: 'PENDING_PAYMENT' } }),
+      ...(q.userId ? { userId: q.userId } : {}),
+      ...(q.q ? { OR: [{ customerName: { contains: q.q, mode: 'insensitive' } }, { customerEmail: { contains: q.q, mode: 'insensitive' } }, { number: { contains: q.q, mode: 'insensitive' } }] } : {}),
+    };
+    const rows = await this.prisma.appointment.findMany({ where, include: INCLUDE, orderBy: { startAt: 'asc' }, take: 1000 });
+    const tenant = await this.tenants.getById(tenantId);
+    const settings = await this.tenants.getSettings(tenantId);
+    return rows.map((a) => this.present(a, tenant, settings, true));
+  }
+
+  /** Cartes du tableau de bord : aujourd'hui, à valider, à venir */
+  async todaySummary(tenantId: string) {
+    const tenant = await this.tenants.getById(tenantId);
+    const start = DateTime.now().setZone(tenant.timezone).startOf('day');
+    const [today, pending, next] = await Promise.all([
+      this.prisma.appointment.findMany({ where: { tenantId, status: { in: ['PENDING', 'CONFIRMED'] }, startAt: { gte: start.toJSDate(), lt: start.plus({ days: 1 }).toJSDate() } }, include: INCLUDE, orderBy: { startAt: 'asc' } }),
+      this.prisma.appointment.count({ where: { tenantId, status: 'PENDING' } }),
+      this.prisma.appointment.findMany({ where: { tenantId, status: { in: ['PENDING', 'CONFIRMED'] }, startAt: { gte: new Date() } }, include: INCLUDE, orderBy: { startAt: 'asc' }, take: 5 }),
+    ]);
+    const settings = await this.tenants.getSettings(tenantId);
+    return {
+      today: today.map((a) => this.present(a, tenant, settings, true)),
+      pendingApprovals: pending,
+      next: next.map((a) => this.present(a, tenant, settings, true)),
+    };
+  }
+
+  async adminGet(tenantId: string, id: string) {
+    const a = await this.prisma.appointment.findFirst({ where: { id, tenantId }, include: INCLUDE });
+    if (!a) throw new NotFoundException('Rendez-vous introuvable');
+    const history = a.userId ? await this.prisma.appointment.count({ where: { tenantId, userId: a.userId, status: 'COMPLETED' } }) : 0;
+    return { ...this.present(a, await this.tenants.getById(tenantId), await this.tenants.getSettings(tenantId), true), customerCompletedCount: history };
+  }
+
+  /** Création manuelle (cliente qui réserve par téléphone) */
+  async adminCreate(tenant: Tenant, dto: AdminCreateAppointmentDto) {
+    const quote = await this.services.quote(tenant.id, dto.serviceId, dto.optionIds);
+    const startAt = new Date(dto.startAt);
+    const dims = { durationMinutes: quote.durationMinutes, bufferMinutes: quote.bufferMinutes };
+    const endAt = new Date(startAt.getTime() + dims.durationMinutes * 60_000);
+    const linked = dto.customerEmail ? await this.prisma.user.findUnique({ where: { tenantId_email: { tenantId: tenant.id, email: dto.customerEmail.toLowerCase() } } }) : null;
+    const locale = dto.locale && tenant.locales.includes(dto.locale) ? dto.locale : linked?.locale ?? tenant.defaultLocale;
+
+    const created = await this.prisma.$transaction(async (tx) => {
+      await this.availability.lock(tx, tenant.id);
+      if (!dto.force && !(await this.availability.isFreeForAdmin(tx, tenant, startAt, dims))) throw new ConflictException('Un rendez-vous existe déjà sur ce créneau (cochez « forcer » pour passer outre)');
+      const number = await nextNumber(tx, tenant.id, 'appointment', 'RDV');
+      return tx.appointment.create({
+        data: {
+          tenantId: tenant.id,
+          number,
+          serviceId: quote.service.id,
+          userId: linked?.id,
+          customerName: dto.customerName,
+          customerEmail: dto.customerEmail?.toLowerCase() ?? '',
+          customerPhone: dto.customerPhone,
+          locale,
+          startAt,
+          endAt,
+          blockedUntil: new Date(endAt.getTime() + dims.bufferMinutes * 60_000),
+          status: dto.status ?? 'CONFIRMED',
+          options: quote.optionsSnapshot as unknown as Prisma.InputJsonValue,
+          priceCents: quote.priceCents,
+          depositCents: 0,
+          adminNotes: dto.adminNotes,
+          source: 'PHONE',
+        },
+        include: INCLUDE,
+      });
+    });
+    if (dto.customerEmail && dto.notifyCustomer !== false) await this.notifyCustomer(created, created.status === 'CONFIRMED' ? 'appointment.confirmed' : 'appointment.requested');
+    return this.adminGet(tenant.id, created.id);
+  }
+
+  /** Glisser-déposer dans l'agenda */
+  async adminMove(tenant: Tenant, id: string, dto: AdminMoveDto) {
+    const a = await this.prisma.appointment.findFirst({ where: { id, tenantId: tenant.id }, include: INCLUDE });
+    if (!a) throw new NotFoundException('Rendez-vous introuvable');
+    if (!['PENDING', 'CONFIRMED'].includes(a.status)) throw new BadRequestException('Seuls les rendez-vous à venir peuvent être déplacés');
+    const startAt = new Date(dto.startAt);
+    if (dto.force) {
+      const dur = a.endAt.getTime() - a.startAt.getTime();
+      const buf = a.blockedUntil.getTime() - a.endAt.getTime();
+      const endAt = new Date(startAt.getTime() + dur);
+      await this.prisma.appointment.update({ where: { id }, data: { startAt, endAt, blockedUntil: new Date(endAt.getTime() + buf), remindersSent: [] } });
+    } else {
+      await this.move(tenant, a, startAt, { strict: false });
+    }
+    const fresh = await this.prisma.appointment.findUniqueOrThrow({ where: { id }, include: INCLUDE });
+    if (dto.notifyCustomer !== false && fresh.customerEmail) await this.notifyCustomer(fresh, 'appointment.rescheduled');
+    return this.adminGet(tenant.id, id);
+  }
+
+  async confirm(tenantId: string, id: string) {
+    const a = await this.prisma.appointment.findFirst({ where: { id, tenantId }, include: INCLUDE });
+    if (!a) throw new NotFoundException('Rendez-vous introuvable');
+    if (a.status !== 'PENDING') throw new BadRequestException('Ce rendez-vous n’est pas en attente de validation');
+    const updated = await this.prisma.appointment.update({ where: { id }, data: { status: 'CONFIRMED' }, include: INCLUDE });
+    if (updated.customerEmail) await this.notifyCustomer(updated, 'appointment.confirmed');
+    return this.adminGet(tenantId, id);
+  }
+
+  /** Refus d'une demande : la cliente est prévenue et son acompte remboursé */
+  async decline(tenantId: string, id: string, reason?: string) {
+    const a = await this.prisma.appointment.findFirst({ where: { id, tenantId }, include: INCLUDE });
+    if (!a) throw new NotFoundException('Rendez-vous introuvable');
+    if (a.status !== 'PENDING') throw new BadRequestException('Ce rendez-vous n’est pas en attente de validation');
+    await this.cancelInternal(a, { by: 'ADMIN', reason, refund: true, notify: !!a.customerEmail, declined: true });
+    return this.adminGet(tenantId, id);
+  }
+
+  async adminCancel(tenantId: string, id: string, dto: AdminCancelAppointmentDto) {
+    const a = await this.prisma.appointment.findFirst({ where: { id, tenantId }, include: INCLUDE });
+    if (!a) throw new NotFoundException('Rendez-vous introuvable');
+    if (!OPEN_STATUSES.includes(a.status)) throw new BadRequestException('Ce rendez-vous est déjà clôturé');
+    await this.cancelInternal(a, { by: 'ADMIN', reason: dto.reason, refund: dto.refundDeposit ?? true, notify: (dto.notifyCustomer ?? true) && !!a.customerEmail });
+    return this.adminGet(tenantId, id);
+  }
+
+  async setStatus(tenantId: string, id: string, status: 'CONFIRMED' | 'COMPLETED' | 'NO_SHOW') {
+    if (status === 'CONFIRMED') return this.confirm(tenantId, id);
+    const a = await this.prisma.appointment.findFirst({ where: { id, tenantId } });
+    if (!a) throw new NotFoundException('Rendez-vous introuvable');
+    if (!['PENDING', 'CONFIRMED'].includes(a.status)) throw new BadRequestException('Statut non modifiable');
+    await this.prisma.appointment.update({ where: { id }, data: { status } });
+    return this.adminGet(tenantId, id);
+  }
+
+  async setNotes(tenantId: string, id: string, adminNotes: string) {
+    const res = await this.prisma.appointment.updateMany({ where: { id, tenantId }, data: { adminNotes } });
+    if (!res.count) throw new NotFoundException('Rendez-vous introuvable');
+    return { ok: true };
+  }
+
+  // ═══════════════════════════ Consultation (cliente) ═════════════════════════
+
+  async listForUser(tenantId: string, userId: string, scope: 'upcoming' | 'past' | 'all', page?: number, pageSize?: number) {
+    const p = paginate(page, pageSize ?? 20);
+    const now = new Date();
+    const where: Prisma.AppointmentWhereInput = {
+      tenantId,
+      userId,
+      status: { not: 'PENDING_PAYMENT' },
+      ...(scope === 'upcoming' ? { startAt: { gte: now }, status: { in: ['PENDING', 'CONFIRMED'] } } : {}),
+      ...(scope === 'past' ? { OR: [{ startAt: { lt: now } }, { status: { in: ['CANCELLED', 'COMPLETED', 'NO_SHOW'] } }] } : {}),
+    };
+    const [rows, total] = await Promise.all([
+      this.prisma.appointment.findMany({ where, include: INCLUDE, orderBy: { startAt: scope === 'upcoming' ? 'asc' : 'desc' }, skip: p.skip, take: p.take }),
+      this.prisma.appointment.count({ where }),
+    ]);
+    const tenant = await this.tenants.getById(tenantId);
+    const settings = await this.tenants.getSettings(tenantId);
+    return paged(rows.map((a) => this.present(a, tenant, settings)), total, p.page, p.pageSize);
+  }
+
+  async getForUser(tenantId: string, userId: string, id: string) {
+    const a = await this.prisma.appointment.findFirst({ where: { id, tenantId, userId }, include: INCLUDE });
+    if (!a) throw new NotFoundException('Rendez-vous introuvable');
+    return this.present(a, await this.tenants.getById(tenantId), await this.tenants.getSettings(tenantId));
+  }
+
+  /** Fichier .ics (lien signé des e-mails ou accès connecté) */
+  async ics(id: string, token: string | undefined, userId?: string) {
+    const a = await this.prisma.appointment.findUnique({ where: { id }, include: INCLUDE });
+    if (!a) throw new NotFoundException('Rendez-vous introuvable');
+    const validToken = token && token === icsToken(a.id, this.config.get<string>('JWT_ACCESS_SECRET')!);
+    if (!validToken && a.userId !== userId) throw new ForbiddenException();
+    const tenant = await this.tenants.getById(a.tenantId);
+    const settings = await this.tenants.getSettings(a.tenantId);
+    const event = this.calendarEvent(a, tenant, settings);
+    return { content: buildIcs({ ...event, cancelled: a.status === 'CANCELLED' }), filename: `${a.number}.ics` };
+  }
+
+  // ═══════════════════════════ Présentation ═══════════════════════════════════
+
+  async presentOne(id: string) {
+    const a = await this.prisma.appointment.findUniqueOrThrow({ where: { id }, include: INCLUDE });
+    return this.present(a, await this.tenants.getById(a.tenantId), await this.tenants.getSettings(a.tenantId));
+  }
+
+  private present(a: AppointmentFull, tenant: Tenant, settings: Awaited<ReturnType<TenantsService['getSettings']>>, admin = false) {
+    const noticeH = settings.booking.cancelNoticeHours as number;
+    const cancelDeadline = new Date(a.startAt.getTime() - noticeH * 3_600_000);
+    const open = ['PENDING', 'CONFIRMED'].includes(a.status);
+    const event = this.calendarEvent(a, tenant, settings);
+    return {
+      id: a.id,
+      number: a.number,
+      status: a.status,
+      source: a.source,
+      service: { id: a.service.id, slug: a.service.slug, name: a.service.name, instructions: a.service.instructions },
+      startAt: a.startAt,
+      endAt: a.endAt,
+      durationMinutes: Math.round((a.endAt.getTime() - a.startAt.getTime()) / 60_000),
+      options: a.options,
+      priceCents: a.priceCents,
+      depositCents: a.depositCents,
+      depositPaidCents: a.depositPaidCents,
+      depositRefundedCents: a.depositRefundedCents,
+      balanceCents: Math.max(0, a.priceCents - (a.depositPaidCents - a.depositRefundedCents)),
+      customerName: a.customerName,
+      customerEmail: a.customerEmail,
+      customerPhone: a.customerPhone,
+      customerNotes: a.customerNotes,
+      inspirationUrls: a.inspirationUrls,
+      holdExpiresAt: a.holdExpiresAt,
+      cancelReason: a.cancelReason,
+      cancelledAt: a.cancelledAt,
+      createdAt: a.createdAt,
+      userId: a.userId,
+      policy: { cancelNoticeHours: noticeH, cancelDeadline, depositRefundableOnCancel: settings.booking.depositRefundableOnCancel },
+      canCancel: open && a.startAt.getTime() > Date.now(),
+      canCancelFree: open && Date.now() <= cancelDeadline.getTime(),
+      canReschedule: open && Date.now() <= cancelDeadline.getTime(),
+      googleCalendarUrl: googleCalendarUrl(event),
+      icsUrl: this.icsUrl(a),
+      ...(admin ? { adminNotes: a.adminNotes, locale: a.locale } : {}),
+    };
+  }
+
+  /** Données communes aux modèles d'e-mail et de push */
+  templateAppointment(a: AppointmentFull) {
+    const mins = Math.round((a.endAt.getTime() - a.startAt.getTime()) / 60_000);
+    const h = Math.floor(mins / 60);
+    const m = mins % 60;
+    const durationLabel = h ? (m ? (a.locale === 'en' ? `${h} h ${m} min` : `${h} h ${String(m).padStart(2, '0')}`) : `${h} h`) : `${m} min`;
+    return {
+      id: a.id,
+      number: a.number,
+      serviceName: t(a.service.name, a.locale),
+      startAt: a.startAt,
+      endAt: a.endAt,
+      durationLabel,
+      customerName: a.customerName,
+      customerPhone: a.customerPhone ?? '',
+      depositPaidCents: a.depositPaidCents,
+      priceCents: a.priceCents,
+    };
+  }
+
+  private async notifyCustomer(a: AppointmentFull, key: string, extra: Record<string, unknown> = {}) {
+    if (!a.customerEmail) return;
+    const settings = await this.tenants.getSettings(a.tenantId);
+    const path = `/compte/rendez-vous/${a.id}`;
+    await this.notifications.notify(
+      a.tenantId,
+      key,
+      { userId: a.userId, email: a.customerEmail, locale: a.locale, name: a.customerName.split(' ')[0] },
+      {
+        customer: { firstName: a.customerName.split(' ')[0] },
+        appointment: this.templateAppointment(a),
+        appointmentUrl: await this.tenants.webUrl(a.tenantId, path),
+        icsUrl: this.icsUrl(a),
+        location: t(settings.booking.location, a.locale),
+        instructions: t(a.service.instructions, a.locale),
+        webUrl: await this.tenants.webUrl(a.tenantId),
+        ...extra,
+      },
+      { category: 'appointments', url: path },
+    );
+  }
+
+  private calendarEvent(a: AppointmentFull, tenant: Tenant, settings: Awaited<ReturnType<TenantsService['getSettings']>>) {
+    const options = (a.options as { name: unknown }[]).map((o) => t(o.name, a.locale)).filter(Boolean);
+    const instructions = t(a.service.instructions, a.locale);
+    return {
+      uid: `${a.id}@${tenant.slug}`,
+      title: `${t(a.service.name, a.locale)} — ${settings.shop.tradeName ?? tenant.name}`,
+      description: [options.length ? options.join(', ') : '', instructions].filter(Boolean).join('\n'),
+      location: t(settings.booking.location, a.locale),
+      startAt: a.startAt,
+      endAt: a.endAt,
+      alarmMinutes: 120,
+      sequence: Math.floor(a.updatedAt.getTime() / 1000),
+    };
+  }
+
+  private icsUrl(a: { id: string }) {
+    return `${this.config.get<string>('API_URL')}/booking/ics/${a.id}?t=${icsToken(a.id, this.config.get<string>('JWT_ACCESS_SECRET')!)}`;
+  }
+
+  private isFreeCancel(a: { startAt: Date }, noticeHours: number) {
+    return a.startAt.getTime() - Date.now() >= noticeHours * 3_600_000;
+  }
+}

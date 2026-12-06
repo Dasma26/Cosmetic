@@ -1,0 +1,2 @@
+export interface TenantRow { id: string; slug: string; name: string; status: 'ACTIVE' | 'SUSPENDED' | 'ONBOARDING'; modules: Record<string, boolean>; defaultLocale: string; locales: string[]; currency: string; timezone: string; stripeAccountId: string | null; domains: { id: string; domain: string; isPrimary: boolean }[]; counts: { users: number; orders: number; products: number; services: number }; createdAt: string }
+export const statusTone = { ACTIVE: 'success', SUSPENDED: 'danger', ONBOARDING: 'warning' } as const;

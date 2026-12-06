@@ -1,0 +1,134 @@
+import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
+import { Injectable, Logger, Module, OnModuleInit } from '@nestjs/common';
+import { BullModule } from '@nestjs/bullmq';
+import type { Job, Queue } from 'bullmq';
+import { PrismaService } from '../../prisma/prisma.service';
+import { QUEUE_MAINTENANCE } from '../../queues';
+import { BookingModule } from '../booking/booking.module';
+import { BookingService } from '../booking/booking.service';
+import { AbandonedCartsService } from '../cart/abandoned.service';
+import { CartModule } from '../cart/cart.module';
+import { CampaignsModule } from '../campaigns/campaigns.module';
+import { CampaignsService } from '../campaigns/campaigns.service';
+import { NotificationsService } from '../notifications/notifications.service';
+import { OrdersModule } from '../orders/orders.module';
+import { OrdersService } from '../orders/orders.service';
+import { TenantsService } from '../tenants/tenants.service';
+
+const MINUTE = 60_000;
+
+/** Tâches planifiées (une seule exécution même avec plusieurs instances : planificateur BullMQ sur Redis) */
+const SCHEDULES: { name: string; every: number }[] = [
+  { name: 'expire-orders', every: 2 * MINUTE },
+  { name: 'expire-appointment-holds', every: MINUTE },
+  { name: 'appointment-reminders', every: 5 * MINUTE },
+  { name: 'abandoned-carts', every: 30 * MINUTE },
+  { name: 'campaigns', every: 2 * MINUTE },
+  { name: 'cleanup', every: 24 * 60 * MINUTE },
+];
+
+@Injectable()
+@Processor(QUEUE_MAINTENANCE, { concurrency: 1 })
+export class MaintenanceProcessor extends WorkerHost implements OnModuleInit {
+  private readonly logger = new Logger('Jobs');
+
+  constructor(
+    @InjectQueue(QUEUE_MAINTENANCE) private readonly queue: Queue,
+    private readonly prisma: PrismaService,
+    private readonly orders: OrdersService,
+    private readonly booking: BookingService,
+    private readonly notifications: NotificationsService,
+    private readonly tenants: TenantsService,
+    private readonly campaigns: CampaignsService,
+    private readonly abandoned: AbandonedCartsService,
+  ) {
+    super();
+  }
+
+  async onModuleInit() {
+    for (const s of SCHEDULES) {
+      await this.queue.upsertJobScheduler(s.name, { every: s.every }, { name: s.name, opts: { removeOnComplete: 20, removeOnFail: 50 } });
+    }
+  }
+
+  async process(job: Job): Promise<unknown> {
+    switch (job.name) {
+      case 'expire-orders': {
+        const n = await this.orders.expirePending();
+        if (n) this.logger.log(`${n} commande(s) non payée(s) expirée(s), stock libéré`);
+        return n;
+      }
+      case 'expire-appointment-holds': {
+        const n = await this.booking.expireHolds();
+        if (n) this.logger.log(`${n} créneau(x) libéré(s) (acompte non réglé)`);
+        return n;
+      }
+      case 'appointment-reminders':
+        return this.booking.sendReminders();
+      case 'abandoned-carts':
+        return this.abandonedCarts();
+      case 'campaigns':
+        return this.campaigns.dispatch();
+      case 'cleanup':
+        return this.cleanup();
+      default:
+        return null;
+    }
+  }
+
+  /** Relance unique des paniers abandonnés (réglable ou désactivable dans les paramètres de commande) */
+  private async abandonedCarts() {
+    const tenants = await this.prisma.tenant.findMany({ where: { status: 'ACTIVE' } });
+    let sent = 0;
+    for (const tenant of tenants) {
+      const settings = await this.tenants.getSettings(tenant.id);
+      const cfg = settings.checkout as Record<string, any>;
+      if (cfg.abandonedCartEnabled === false || !this.tenants.isModuleEnabled(tenant, 'shop')) continue;
+      const hours = Number(cfg.abandonedCartHours) > 0 ? Number(cfg.abandonedCartHours) : 3;
+      const carts = await this.prisma.cart.findMany({
+        where: {
+          tenantId: tenant.id,
+          abandonedNotifiedAt: null,
+          items: { some: {} },
+          updatedAt: { lt: new Date(Date.now() - hours * 3_600_000), gt: new Date(Date.now() - 7 * 86_400_000) },
+          OR: [{ userId: { not: null } }, { email: { not: null } }],
+        },
+        include: { user: true },
+        take: 100,
+      });
+      const promoCode = ((cfg.abandonedCartPromoCode as string | undefined) || null) as string | null;
+      for (const cart of carts) {
+        const email = cart.user?.email ?? cart.email;
+        if (!email || email.endsWith('@deleted.invalid')) continue;
+        // Une commande récente par la même personne rend la relance inutile
+        const recent = await this.prisma.order.count({ where: { tenantId: tenant.id, email, createdAt: { gt: cart.updatedAt } } });
+        const claimed = await this.prisma.cart.updateMany({ where: { id: cart.id, abandonedNotifiedAt: null }, data: { abandonedNotifiedAt: new Date() } });
+        if (!claimed.count || recent) continue;
+        if (await this.abandoned.remind(tenant, cart, promoCode)) sent++;
+      }
+    }
+    if (sent) this.logger.log(`${sent} relance(s) de panier envoyée(s)`);
+    return sent;
+  }
+
+  /** Purge quotidienne des données techniques périmées */
+  private async cleanup() {
+    const now = new Date();
+    const ago = (days: number) => new Date(Date.now() - days * 86_400_000);
+    const [sessions, tokens, notifs, logs, guestCarts] = await Promise.all([
+      this.prisma.session.deleteMany({ where: { OR: [{ expiresAt: { lt: now } }, { revokedAt: { lt: ago(30) } }] } }),
+      this.prisma.authToken.deleteMany({ where: { expiresAt: { lt: ago(1) } } }),
+      this.prisma.notification.deleteMany({ where: { createdAt: { lt: ago(180) } } }),
+      this.prisma.emailLog.deleteMany({ where: { createdAt: { lt: ago(180) } } }),
+      this.prisma.cart.deleteMany({ where: { userId: null, updatedAt: { lt: ago(60) } } }),
+    ]);
+    this.logger.log(`Nettoyage : ${sessions.count} sessions, ${tokens.count} jetons, ${notifs.count} notifications, ${logs.count} journaux, ${guestCarts.count} paniers invités`);
+    return null;
+  }
+}
+
+@Module({
+  imports: [BullModule.registerQueue({ name: QUEUE_MAINTENANCE }), OrdersModule, BookingModule, CampaignsModule, CartModule],
+  providers: [MaintenanceProcessor],
+})
+export class JobsModule {}

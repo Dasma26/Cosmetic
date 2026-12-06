@@ -1,0 +1,1140 @@
+// ============================================================================
+//  Les Soins Dasma — schéma de données (plateforme white-label multi-boutiques)
+//  Convention : tout champ "localisé" est un JSON { "fr": "...", "en": "..." }.
+//  Ajouter une langue = ajouter une clé, sans migration.
+//  Toutes les tables métier portent tenantId (isolation par boutique).
+// ============================================================================
+
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+// ─────────────────────────────── Plateforme ────────────────────────────────
+
+enum TenantStatus {
+  ACTIVE
+  SUSPENDED
+  ONBOARDING
+}
+
+model Tenant {
+  id              String       @id @default(cuid())
+  slug            String       @unique
+  name            String
+  status          TenantStatus @default(ACTIVE)
+  /// Modules activables : { shop, booking, blog, newsletter, reviews, giftCards }
+  modules         Json         @default("{\"shop\":true,\"booking\":true,\"blog\":false,\"newsletter\":true,\"reviews\":true}")
+  defaultLocale   String       @default("fr")
+  locales         String[]     @default(["fr", "en"])
+  currency        String       @default("EUR")
+  timezone        String       @default("Europe/Paris")
+  /// Stripe Connect : compte de la boutique (vide = compte plateforme)
+  stripeAccountId String?
+  createdAt       DateTime     @default(now())
+  updatedAt       DateTime     @updatedAt
+
+  domains     TenantDomain[]
+  settings    TenantSettings?
+  users       User[]
+  categories  Category[]
+  products    Product[]
+  orders      Order[]
+  services    Service[]
+  media       Media[]
+  pages       Page[]
+}
+
+model TenantDomain {
+  id        String   @id @default(cuid())
+  tenantId  String
+  domain    String   @unique
+  isPrimary Boolean  @default(false)
+  createdAt DateTime @default(now())
+  tenant    Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+/// Toute la configuration éditable depuis l'admin (zéro contenu en dur)
+model TenantSettings {
+  id            String   @id @default(cuid())
+  tenantId      String   @unique
+  /// { logoUrl, logoDarkUrl, faviconUrl, appIconUrl, fonts: { heading, body } }
+  branding      Json     @default("{}")
+  /// Jetons de design { light: {...}, dark: {...}, radius, frames: [...] }
+  theme         Json     @default("{}")
+  /// { legalName, tradeName, siret, vatNumber, address, email, phone, socials, legalForm, responsiblePerson }
+  shop          Json     @default("{}")
+  /// { guestCheckout, freeShippingThresholdCents, orderPaymentTimeoutMinutes, lowStockDefault }
+  checkout      Json     @default("{}")
+  /// { autoConfirm, minNoticeHours, maxHorizonDays, slotStepMinutes, capacity, cancelNoticeHours, depositRefundableOnCancel, holdMinutes, reminders:[1440,120] }
+  booking       Json     @default("{}")
+  /// { regime: "FRANCHISE" | "VAT", defaultRatePercent, franchiseMention }
+  tax           Json     @default("{}")
+  /// { adminEmails: [], senderName, senderEmail, replyTo }
+  notifications Json     @default("{}")
+  /// { enabled, message: {fr,en}, until }
+  vacation      Json     @default("{\"enabled\":false}")
+  /// { defaultTitle, defaultDescription, ogImageUrl }
+  seo           Json     @default("{}")
+  updatedAt     DateTime @updatedAt
+  tenant        Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+}
+
+model Counter {
+  tenantId String
+  key      String
+  value    Int    @default(0)
+
+  @@id([tenantId, key])
+}
+
+// ─────────────────────────────── Utilisateurs ──────────────────────────────
+
+enum Role {
+  SUPER_ADMIN
+  ADMIN
+  STAFF
+  CUSTOMER
+}
+
+model User {
+  id                String    @id @default(cuid())
+  tenantId          String?
+  email             String
+  emailVerifiedAt   DateTime?
+  passwordHash      String?
+  googleId          String?
+  role              Role      @default(CUSTOMER)
+  /// Droits d'une collaboratrice : ["orders","shipping","agenda","catalog","content","customers","settings"]
+  permissions       String[]  @default([])
+  civility          String?
+  firstName         String?
+  lastName          String?
+  phone             String?
+  locale            String    @default("fr")
+  theme             String    @default("light")
+  /// { orders: {email,push}, appointments: {email,push}, stock: {...}, marketing: {...} }
+  notificationPrefs Json      @default("{}")
+  marketingConsent  Boolean   @default(false)
+  twoFactorSecret   String?
+  twoFactorEnabled  Boolean   @default(false)
+  /// Notes privées de l'administratrice sur la fiche cliente
+  adminNotes        String?
+  loyaltyPoints     Int       @default(0)
+  lastLoginAt       DateTime?
+  deletedAt         DateTime?
+  createdAt         DateTime  @default(now())
+  updatedAt         DateTime  @updatedAt
+
+  tenant            Tenant?            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  sessions          Session[]
+  tokens            AuthToken[]
+  addresses         Address[]
+  orders            Order[]
+  appointments      Appointment[]
+  reviews           Review[]
+  wishlist          WishlistItem[]
+  notifications     Notification[]
+  pushSubscriptions PushSubscription[]
+  carts             Cart[]
+
+  @@unique([tenantId, email])
+  @@index([tenantId, role])
+}
+
+model Session {
+  id               String    @id @default(cuid())
+  userId           String
+  refreshTokenHash String    @unique
+  userAgent        String?
+  ip               String?
+  expiresAt        DateTime
+  revokedAt        DateTime?
+  createdAt        DateTime  @default(now())
+  user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+enum AuthTokenType {
+  EMAIL_VERIFY
+  PASSWORD_RESET
+}
+
+model AuthToken {
+  id        String        @id @default(cuid())
+  userId    String
+  type      AuthTokenType
+  tokenHash String        @unique
+  expiresAt DateTime
+  usedAt    DateTime?
+  createdAt DateTime      @default(now())
+  user      User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+model Address {
+  id                String   @id @default(cuid())
+  tenantId          String
+  userId            String
+  label             String?
+  civility          String?
+  firstName         String
+  lastName          String
+  company           String?
+  line1             String
+  line2             String?
+  postalCode        String
+  city              String
+  region            String?
+  country           String   @default("FR")
+  phone             String
+  instructions      String?
+  isDefaultShipping Boolean  @default(false)
+  isDefaultBilling  Boolean  @default(false)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  user              User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+// ─────────────────────────────── Médias ────────────────────────────────────
+
+enum MediaStatus {
+  PROCESSING
+  READY
+  FAILED
+}
+
+model Media {
+  id           String      @id @default(cuid())
+  tenantId     String
+  folder       String      @default("general")
+  originalKey  String
+  originalName String?
+  mimeType     String
+  width        Int?
+  height       Int?
+  sizeBytes    Int
+  checksum     String?
+  /// [{ size: "sm"|"md"|"lg"|"xl", format: "webp"|"avif"|"jpeg", key, url, width, height }]
+  variants     Json        @default("[]")
+  /// Édition non destructive : { crop:{x,y,w,h}, ratio, rotate, brightness, contrast, saturation, filter, background }
+  edits        Json        @default("{}")
+  focalX       Float       @default(0.5)
+  focalY       Float       @default(0.5)
+  alt          Json        @default("{}")
+  frame        String      @default("ROUNDED")
+  status       MediaStatus @default(PROCESSING)
+  uploadedById String?
+  createdAt    DateTime    @default(now())
+  updatedAt    DateTime    @updatedAt
+  tenant       Tenant      @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  productImages ProductImage[]
+  serviceImages ServiceImage[]
+  galleryItems  GalleryItem[]
+
+  @@index([tenantId, folder])
+}
+
+// ─────────────────────────────── Catalogue ─────────────────────────────────
+
+enum PublishStatus {
+  DRAFT
+  PUBLISHED
+  SCHEDULED
+  ARCHIVED
+}
+
+enum ProductType {
+  SIMPLE
+  KIT
+}
+
+model Category {
+  id          String     @id @default(cuid())
+  tenantId    String
+  parentId    String?
+  slug        String
+  name        Json
+  description Json       @default("{}")
+  imageUrl    String?
+  position    Int        @default(0)
+  isActive    Boolean    @default(true)
+  seo         Json       @default("{}")
+  createdAt   DateTime   @default(now())
+  updatedAt   DateTime   @updatedAt
+  tenant      Tenant     @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  parent      Category?  @relation("CategoryTree", fields: [parentId], references: [id], onDelete: SetNull)
+  children    Category[] @relation("CategoryTree")
+  products    ProductCategory[]
+
+  @@unique([tenantId, slug])
+}
+
+model Product {
+  id               String        @id @default(cuid())
+  tenantId         String
+  slug             String
+  type             ProductType   @default(SIMPLE)
+  status           PublishStatus @default(DRAFT)
+  publishAt        DateTime?
+  name             Json
+  subtitle         Json          @default("{}")
+  shortDescription Json          @default("{}")
+  description      Json          @default("{}")
+  benefits         Json          @default("{}")
+  usage            Json          @default("{}")
+  precautions      Json          @default("{}")
+  inci             String?
+  /// Types de cheveux ciblés : ["secs","bouclés","crépus",...]
+  hairTypes        String[]      @default([])
+  /// Bienfaits filtrables : ["hydrater","nourrir","sublimer"]
+  benefitTags      String[]      @default([])
+  /// Étiquettes : ["vegan","sans-sulfates",...]
+  labels           String[]      @default([])
+  /// Badges : ["NEW","BESTSELLER","LIMITED"]
+  badges           String[]      @default([])
+  isFeatured       Boolean       @default(false)
+  position         Int           @default(0)
+  seo              Json          @default("{}")
+  /// Règlement CE 1223/2009 : { paoMonths, responsiblePerson, cpnpRef, batchRequired }
+  cosmetic         Json          @default("{}")
+  averageRating    Float         @default(0)
+  reviewCount      Int           @default(0)
+  soldCount        Int           @default(0)
+  createdAt        DateTime      @default(now())
+  updatedAt        DateTime      @updatedAt
+
+  tenant     Tenant              @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  categories ProductCategory[]
+  variants   ProductVariant[]
+  images     ProductImage[]
+  reviews    Review[]
+  related    ProductRelation[]   @relation("ProductRelations")
+  relatedTo  ProductRelation[]   @relation("ProductRelationsTarget")
+  kitItems   KitItem[]
+  wishlist   WishlistItem[]
+
+  @@unique([tenantId, slug])
+  @@index([tenantId, status])
+}
+
+model ProductCategory {
+  productId  String
+  categoryId String
+  product    Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  category   Category @relation(fields: [categoryId], references: [id], onDelete: Cascade)
+
+  @@id([productId, categoryId])
+}
+
+model ProductVariant {
+  id                String   @id @default(cuid())
+  tenantId          String
+  productId         String
+  sku               String
+  name              Json     @default("{}")
+  volume            String?
+  priceCents        Int
+  compareAtCents    Int?
+  costCents         Int?
+  stock             Int      @default(0)
+  lowStockThreshold Int      @default(5)
+  weightGrams       Int      @default(0)
+  barcode           String?
+  batchNumber       String?
+  isDefault         Boolean  @default(false)
+  isActive          Boolean  @default(true)
+  position          Int      @default(0)
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+  product           Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  stockAlerts       StockAlert[]
+  movements         StockMovement[]
+  kitUsages         KitItem[]
+
+  @@unique([tenantId, sku])
+  @@index([productId])
+}
+
+model ProductImage {
+  id        String  @id @default(cuid())
+  productId String
+  mediaId   String
+  position  Int     @default(0)
+  /// ARCH | ROUNDED | CIRCLE | OFFSET_BORDER | POLAROID | BLUSH_LEAVES | NONE
+  frame     String  @default("ROUNDED")
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
+  media     Media   @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+
+  @@index([productId])
+}
+
+model ProductRelation {
+  productId String
+  relatedId String
+  /// RELATED | COMPLEMENTARY
+  type      String  @default("COMPLEMENTARY")
+  product   Product @relation("ProductRelations", fields: [productId], references: [id], onDelete: Cascade)
+  related   Product @relation("ProductRelationsTarget", fields: [relatedId], references: [id], onDelete: Cascade)
+
+  @@id([productId, relatedId])
+}
+
+model KitItem {
+  id           String         @id @default(cuid())
+  kitProductId String
+  variantId    String
+  quantity     Int            @default(1)
+  kit          Product        @relation(fields: [kitProductId], references: [id], onDelete: Cascade)
+  variant      ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+}
+
+enum StockReason {
+  ORDER
+  CANCEL
+  MANUAL
+  RETURN
+  IMPORT
+}
+
+model StockMovement {
+  id        String         @id @default(cuid())
+  tenantId  String
+  variantId String
+  delta     Int
+  reason    StockReason
+  orderId   String?
+  note      String?
+  userId    String?
+  createdAt DateTime       @default(now())
+  variant   ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+
+  @@index([variantId])
+}
+
+model StockAlert {
+  id         String         @id @default(cuid())
+  tenantId   String
+  variantId  String
+  email      String
+  userId     String?
+  locale     String         @default("fr")
+  notifiedAt DateTime?
+  createdAt  DateTime       @default(now())
+  variant    ProductVariant @relation(fields: [variantId], references: [id], onDelete: Cascade)
+
+  @@unique([variantId, email])
+}
+
+enum ReviewStatus {
+  PENDING
+  APPROVED
+  REJECTED
+}
+
+model Review {
+  id               String       @id @default(cuid())
+  tenantId         String
+  productId        String
+  userId           String
+  orderId          String?
+  rating           Int
+  title            String?
+  body             String
+  mediaUrls        String[]     @default([])
+  status           ReviewStatus @default(PENDING)
+  verifiedPurchase Boolean      @default(false)
+  reply            String?
+  createdAt        DateTime     @default(now())
+  product          Product      @relation(fields: [productId], references: [id], onDelete: Cascade)
+  user             User         @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@unique([productId, userId])
+  @@index([tenantId, status])
+}
+
+model WishlistItem {
+  userId    String
+  productId String
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+
+  @@id([userId, productId])
+}
+
+// ─────────────────────────────── Panier & promos ───────────────────────────
+
+model Cart {
+  id                  String     @id @default(cuid())
+  tenantId            String
+  userId              String?
+  /// Jeton du panier invité (cookie / localStorage)
+  token               String     @unique @default(cuid())
+  promoCode           String?
+  email               String?
+  abandonedNotifiedAt DateTime?
+  createdAt           DateTime   @default(now())
+  updatedAt           DateTime   @updatedAt
+  user                User?      @relation(fields: [userId], references: [id], onDelete: Cascade)
+  items               CartItem[]
+
+  @@index([tenantId, userId])
+}
+
+model CartItem {
+  id        String   @id @default(cuid())
+  cartId    String
+  variantId String
+  quantity  Int
+  createdAt DateTime @default(now())
+  cart      Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
+
+  @@unique([cartId, variantId])
+}
+
+enum PromoType {
+  PERCENT
+  AMOUNT
+  FREE_SHIPPING
+}
+
+model PromoCode {
+  id               String    @id @default(cuid())
+  tenantId         String
+  code             String
+  description      Json      @default("{}")
+  type             PromoType
+  /// PERCENT : 0-100 · AMOUNT : centimes · FREE_SHIPPING : ignoré
+  value            Int       @default(0)
+  minSubtotalCents Int       @default(0)
+  startsAt         DateTime?
+  endsAt           DateTime?
+  maxUses          Int?
+  maxUsesPerUser   Int?
+  usedCount        Int       @default(0)
+  firstOrderOnly   Boolean   @default(false)
+  appliesToBooking Boolean   @default(false)
+  isActive         Boolean   @default(true)
+  createdAt        DateTime  @default(now())
+  redemptions      PromoRedemption[]
+
+  @@unique([tenantId, code])
+}
+
+model PromoRedemption {
+  id        String    @id @default(cuid())
+  promoId   String
+  userId    String?
+  email     String
+  orderId   String?
+  createdAt DateTime  @default(now())
+  promo     PromoCode @relation(fields: [promoId], references: [id], onDelete: Cascade)
+
+  @@index([promoId, email])
+}
+
+// ─────────────────────────────── Livraison ─────────────────────────────────
+
+model ShippingZone {
+  id        String         @id @default(cuid())
+  tenantId  String
+  name      Json
+  /// Codes pays ISO-2 (FR, BE…) ; "FR-DOM" possible pour DOM-TOM via codes GP, MQ, RE…
+  countries String[]
+  position  Int            @default(0)
+  isActive  Boolean        @default(true)
+  rates     ShippingRate[]
+}
+
+enum ShippingRateType {
+  FLAT
+  WEIGHT
+  PRICE
+}
+
+model ShippingRate {
+  id               String           @id @default(cuid())
+  zoneId           String
+  name             Json
+  type             ShippingRateType @default(FLAT)
+  minWeightGrams   Int?
+  maxWeightGrams   Int?
+  minSubtotalCents Int?
+  maxSubtotalCents Int?
+  priceCents       Int
+  /// Franchise propre au tarif (sinon seuil global des paramètres)
+  freeAboveCents   Int?
+  estimate         Json             @default("{}")
+  isActive         Boolean          @default(true)
+  position         Int              @default(0)
+  zone             ShippingZone     @relation(fields: [zoneId], references: [id], onDelete: Cascade)
+}
+
+model Carrier {
+  id                  String   @id @default(cuid())
+  tenantId            String
+  name                String
+  code                String
+  /// Modèle d'URL, ex. https://www.laposte.fr/outils/suivre-vos-envois?code={number}
+  trackingUrlTemplate String?
+  logoUrl             String?
+  isActive            Boolean  @default(true)
+  position            Int      @default(0)
+  createdAt           DateTime @default(now())
+
+  @@unique([tenantId, code])
+}
+
+// ─────────────────────────────── Commandes ─────────────────────────────────
+
+enum OrderStatus {
+  PENDING_PAYMENT
+  PAID
+  PREPARING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+  REFUNDED
+  RETURNED
+}
+
+enum PaymentStatus {
+  PENDING
+  PAID
+  FAILED
+  REFUNDED
+  PARTIALLY_REFUNDED
+}
+
+model Order {
+  id                    String        @id @default(cuid())
+  tenantId              String
+  number                String
+  userId                String?
+  email                 String
+  locale                String        @default("fr")
+  status                OrderStatus   @default(PENDING_PAYMENT)
+  paymentStatus         PaymentStatus @default(PENDING)
+  currency              String        @default("EUR")
+  subtotalCents         Int
+  discountCents         Int           @default(0)
+  shippingCents         Int           @default(0)
+  taxCents              Int           @default(0)
+  totalCents            Int
+  refundedCents         Int           @default(0)
+  promoCode             String?
+  shippingAddress       Json
+  billingAddress        Json
+  shippingRateId        String?
+  shippingMethodName    String?
+  totalWeightGrams      Int           @default(0)
+  customerNote          String?
+  internalNote          String?
+  stripePaymentIntentId String?       @unique
+  /// Panier d'origine (vidé au paiement, permet d'annuler une tentative précédente)
+  cartId                String?
+  stockReleased         Boolean       @default(false)
+  expiresAt             DateTime?
+  paidAt                DateTime?
+  shippedAt             DateTime?
+  deliveredAt           DateTime?
+  cancelledAt           DateTime?
+  createdAt             DateTime      @default(now())
+  updatedAt             DateTime      @updatedAt
+
+  tenant    Tenant       @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user      User?        @relation(fields: [userId], references: [id], onDelete: SetNull)
+  items     OrderItem[]
+  events    OrderEvent[]
+  shipments Shipment[]
+  refunds   Refund[]
+  invoices  Invoice[]
+
+  @@unique([tenantId, number])
+  @@index([tenantId, status])
+  @@index([userId])
+}
+
+model OrderItem {
+  id             String  @id @default(cuid())
+  orderId        String
+  productId      String?
+  variantId      String?
+  name           Json
+  variantName    Json    @default("{}")
+  sku            String
+  imageUrl       String?
+  unitPriceCents Int
+  quantity       Int
+  totalCents     Int
+  weightGrams    Int     @default(0)
+  order          Order   @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
+
+model OrderEvent {
+  id        String   @id @default(cuid())
+  orderId   String
+  type      String
+  data      Json     @default("{}")
+  userId    String?
+  createdAt DateTime @default(now())
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([orderId])
+}
+
+enum ShipmentStatus {
+  PENDING
+  SHIPPED
+  DELIVERED
+}
+
+model Shipment {
+  id             String         @id @default(cuid())
+  tenantId       String
+  orderId        String
+  carrierId      String?
+  carrierName    String
+  trackingNumber String
+  trackingUrl    String?
+  status         ShipmentStatus @default(SHIPPED)
+  /// Expédition partielle : [{ orderItemId, quantity }] — vide = commande entière
+  items          Json           @default("[]")
+  note           String?
+  shippedAt      DateTime       @default(now())
+  deliveredAt    DateTime?
+  createdAt      DateTime       @default(now())
+  order          Order          @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@index([tenantId, trackingNumber])
+}
+
+model Refund {
+  id             String   @id @default(cuid())
+  orderId        String
+  amountCents    Int
+  reason         String?
+  stripeRefundId String?
+  restock        Boolean  @default(false)
+  createdAt      DateTime @default(now())
+  order          Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+}
+
+enum InvoiceType {
+  INVOICE
+  CREDIT_NOTE
+}
+
+model Invoice {
+  id          String      @id @default(cuid())
+  tenantId    String
+  orderId     String
+  type        InvoiceType @default(INVOICE)
+  number      String
+  totalCents  Int
+  fileKey     String?
+  issuedAt    DateTime    @default(now())
+  order       Order       @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, number])
+}
+
+// ─────────────────────────────── Rendez-vous ───────────────────────────────
+
+enum DepositType {
+  NONE
+  PERCENT
+  AMOUNT
+}
+
+model Service {
+  id              String        @id @default(cuid())
+  tenantId        String
+  slug            String
+  name            Json
+  description     Json          @default("{}")
+  /// Consignes avant RDV (ex. cheveux lavés)
+  instructions    Json          @default("{}")
+  durationMinutes Int
+  /// Temps de pause après la prestation
+  bufferMinutes   Int           @default(15)
+  priceCents      Int
+  /// Prix "à partir de" si options variables
+  priceFrom       Boolean       @default(false)
+  depositType     DepositType   @default(NONE)
+  depositValue    Int           @default(0)
+  isActive        Boolean       @default(true)
+  position        Int           @default(0)
+  createdAt       DateTime      @default(now())
+  updatedAt       DateTime      @updatedAt
+  tenant          Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  options         ServiceOption[]
+  images          ServiceImage[]
+  appointments    Appointment[]
+  gallery         GalleryItem[]
+
+  @@unique([tenantId, slug])
+}
+
+model ServiceOption {
+  id           String  @id @default(cuid())
+  serviceId    String
+  /// Groupe : longueur, rajouts, lavage…
+  group        String  @default("extra")
+  name         Json
+  priceCents   Int     @default(0)
+  extraMinutes Int     @default(0)
+  isActive     Boolean @default(true)
+  position     Int     @default(0)
+  service      Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+}
+
+model ServiceImage {
+  id        String  @id @default(cuid())
+  serviceId String
+  mediaId   String
+  position  Int     @default(0)
+  frame     String  @default("ARCH")
+  service   Service @relation(fields: [serviceId], references: [id], onDelete: Cascade)
+  media     Media   @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+}
+
+model AvailabilityRule {
+  id        String @id @default(cuid())
+  tenantId  String
+  /// 1 = lundi … 7 = dimanche (ISO)
+  weekday   Int
+  /// "09:00"
+  startTime String
+  endTime   String
+  capacity  Int    @default(1)
+
+  @@index([tenantId, weekday])
+}
+
+enum ExceptionType {
+  CLOSED
+  OPEN
+  BLOCKED
+}
+
+model AvailabilityException {
+  id        String        @id @default(cuid())
+  tenantId  String
+  type      ExceptionType @default(CLOSED)
+  /// Début/fin en UTC (une journée de congé = 00:00 → 23:59 Europe/Paris)
+  startAt   DateTime
+  endAt     DateTime
+  capacity  Int           @default(1)
+  reason    String?
+  createdAt DateTime      @default(now())
+
+  @@index([tenantId, startAt])
+}
+
+enum AppointmentStatus {
+  PENDING_PAYMENT
+  PENDING
+  CONFIRMED
+  COMPLETED
+  CANCELLED
+  NO_SHOW
+}
+
+model Appointment {
+  id                    String            @id @default(cuid())
+  tenantId              String
+  number                String
+  serviceId             String
+  userId                String?
+  customerName          String
+  customerEmail         String
+  customerPhone         String?
+  locale                String            @default("fr")
+  startAt               DateTime
+  endAt                 DateTime
+  /// Fin + temps de pause : bornes réellement bloquées dans l'agenda
+  blockedUntil          DateTime
+  status                AppointmentStatus @default(PENDING)
+  /// [{ id, name, priceCents, extraMinutes }]
+  options               Json              @default("[]")
+  priceCents            Int
+  depositCents          Int               @default(0)
+  depositPaidCents      Int               @default(0)
+  depositRefundedCents  Int               @default(0)
+  stripePaymentIntentId String?           @unique
+  holdExpiresAt         DateTime?
+  customerNotes         String?
+  inspirationUrls       String[]          @default([])
+  adminNotes            String?
+  cancelReason          String?
+  cancelledAt           DateTime?
+  /// ONLINE | ADMIN | PHONE
+  source                String            @default("ONLINE")
+  remindersSent         String[]          @default([])
+  createdAt             DateTime          @default(now())
+  updatedAt             DateTime          @updatedAt
+  service               Service           @relation(fields: [serviceId], references: [id], onDelete: Restrict)
+  user                  User?             @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, number])
+  @@index([tenantId, startAt])
+  @@index([tenantId, status])
+}
+
+model WaitlistEntry {
+  id         String    @id @default(cuid())
+  tenantId   String
+  serviceId  String
+  userId     String?
+  email      String
+  /// Jour souhaité (YYYY-MM-DD, fuseau de la boutique)
+  date       String
+  locale     String    @default("fr")
+  notifiedAt DateTime?
+  createdAt  DateTime  @default(now())
+
+  @@unique([serviceId, email, date])
+}
+
+// ─────────────────────────────── Contenu ───────────────────────────────────
+
+enum PageType {
+  HOME
+  ABOUT
+  CONTACT
+  FAQ
+  LEGAL
+  CUSTOM
+}
+
+model Page {
+  id          String        @id @default(cuid())
+  tenantId    String
+  slug        String
+  type        PageType      @default(CUSTOM)
+  title       Json
+  /// Constructeur à blocs : [{ id, type: "hero"|"benefits"|"collection"|"ritual"|"newsletter"|"reassurance"|"richText"|"gallery"|"faq"|"services"|"cta", visible, data: {...} }]
+  blocks      Json          @default("[]")
+  seo         Json          @default("{}")
+  status      PublishStatus @default(DRAFT)
+  publishedAt DateTime?
+  createdAt   DateTime      @default(now())
+  updatedAt   DateTime      @updatedAt
+  tenant      Tenant        @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+
+  @@unique([tenantId, slug])
+}
+
+model Menu {
+  id       String @id @default(cuid())
+  tenantId String
+  /// header | footer | footer-legal
+  key      String
+  /// [{ label: {fr,en}, href, children: [...] }]
+  items    Json   @default("[]")
+
+  @@unique([tenantId, key])
+}
+
+model Faq {
+  id       String  @id @default(cuid())
+  tenantId String
+  category String  @default("general")
+  question Json
+  answer   Json
+  position Int     @default(0)
+  isActive Boolean @default(true)
+}
+
+model Banner {
+  id       String    @id @default(cuid())
+  tenantId String
+  text     Json
+  link     String?
+  isActive Boolean   @default(true)
+  startsAt DateTime?
+  endsAt   DateTime?
+  position Int       @default(0)
+}
+
+model GalleryItem {
+  id        String   @id @default(cuid())
+  tenantId  String
+  mediaId   String
+  serviceId String?
+  caption   Json     @default("{}")
+  frame     String   @default("ARCH")
+  position  Int      @default(0)
+  isActive  Boolean  @default(true)
+  createdAt DateTime @default(now())
+  media     Media    @relation(fields: [mediaId], references: [id], onDelete: Cascade)
+  service   Service? @relation(fields: [serviceId], references: [id], onDelete: SetNull)
+}
+
+enum ContactStatus {
+  NEW
+  READ
+  ARCHIVED
+}
+
+model ContactMessage {
+  id        String        @id @default(cuid())
+  tenantId  String
+  name      String
+  email     String
+  phone     String?
+  subject   String?
+  message   String
+  status    ContactStatus @default(NEW)
+  createdAt DateTime      @default(now())
+
+  @@index([tenantId, status])
+}
+
+enum SubscriberStatus {
+  PENDING
+  SUBSCRIBED
+  UNSUBSCRIBED
+}
+
+model NewsletterSubscriber {
+  id          String           @id @default(cuid())
+  tenantId    String
+  email       String
+  locale      String           @default("fr")
+  status      SubscriberStatus @default(PENDING)
+  token       String           @unique @default(cuid())
+  confirmedAt DateTime?
+  createdAt   DateTime         @default(now())
+  campaignRecipients CampaignRecipient[]
+
+  @@unique([tenantId, email])
+}
+
+// ─────────────────────────────── Notifications ─────────────────────────────
+
+model EmailTemplate {
+  id        String   @id @default(cuid())
+  tenantId  String
+  /// order.confirmed, order.shipped, appointment.reminder…
+  key       String
+  subject   Json
+  /// HTML Handlebars par langue : { fr: "<p>Bonjour {{customer.firstName}}</p>", en: "..." }
+  html      Json
+  /// Notification push / centre de notifications : { fr: { title, body }, en: {...} }
+  push      Json     @default("{}")
+  isActive  Boolean  @default(true)
+  updatedAt DateTime @updatedAt
+
+  @@unique([tenantId, key])
+}
+
+model EmailLog {
+  id          String   @id @default(cuid())
+  tenantId    String
+  to          String
+  templateKey String
+  subject     String
+  status      String
+  error       String?
+  providerId  String?
+  createdAt   DateTime @default(now())
+
+  @@index([tenantId, createdAt])
+}
+
+model Notification {
+  id        String    @id @default(cuid())
+  tenantId  String
+  userId    String
+  /// orders | appointments | stock | marketing | system
+  category  String
+  title     String
+  body      String
+  url       String?
+  readAt    DateTime?
+  createdAt DateTime  @default(now())
+  user      User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, readAt])
+}
+
+model PushSubscription {
+  id        String   @id @default(cuid())
+  tenantId  String
+  userId    String
+  endpoint  String   @unique
+  p256dh    String
+  auth      String
+  userAgent String?
+  createdAt DateTime @default(now())
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+}
+
+// ─────────────────────────────── Audit ─────────────────────────────────────
+
+model AuditLog {
+  id        String   @id @default(cuid())
+  tenantId  String?
+  userId    String?
+  action    String
+  entity    String?
+  entityId  String?
+  data      Json     @default("{}")
+  ip        String?
+  createdAt DateTime @default(now())
+
+  @@index([tenantId, createdAt])
+}
+
+
+// ─────────────────────────────── Campagnes newsletter ───────────────────────
+
+enum CampaignStatus {
+  DRAFT
+  SCHEDULED
+  SENDING
+  SENT
+  CANCELLED
+}
+
+model Campaign {
+  id              String              @id @default(cuid())
+  tenantId        String
+  name            String
+  /// { fr: "...", en: "..." }
+  subject         Json                @default("{}")
+  /// Contenu HTML (syntaxe des modèles d'e-mails) par langue
+  html            Json                @default("{}")
+  status          CampaignStatus      @default(DRAFT)
+  scheduledAt     DateTime?
+  startedAt       DateTime?
+  sentAt          DateTime?
+  recipientsTotal Int                 @default(0)
+  sentCount       Int                 @default(0)
+  createdById     String?
+  createdAt       DateTime            @default(now())
+  updatedAt       DateTime            @updatedAt
+  recipients      CampaignRecipient[]
+
+  @@index([tenantId, status])
+}
+
+model CampaignRecipient {
+  campaignId   String
+  subscriberId String
+  createdAt    DateTime @default(now())
+  campaign     Campaign @relation(fields: [campaignId], references: [id], onDelete: Cascade)
+  subscriber   NewsletterSubscriber @relation(fields: [subscriberId], references: [id], onDelete: Cascade)
+
+  @@id([campaignId, subscriberId])
+}
