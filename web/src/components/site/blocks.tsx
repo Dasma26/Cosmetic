@@ -94,22 +94,23 @@ function Benefits({ d }: { d: Data }) {
       <div className="grid gap-4 sm:grid-cols-3">
         {items.map((it, i) => {
           // Une photo choisie dans l'admin prime ; sinon la photo liée à la carte ; sinon l'icône seule
-          const photo = (it.imageUrl ? ({ url: str(it.imageUrl) } as unknown as MediaImage) : (it.media as MediaImage | null | undefined)) ?? null;
+          const fy = typeof it.focalY === 'number' ? Math.min(1, Math.max(0, it.focalY)) : 0.5;
+          const photo = (it.imageUrl ? ({ url: str(it.imageUrl), focal: { x: 0.5, y: fy } } as unknown as MediaImage) : (it.media as MediaImage | null | undefined)) ?? null;
           return (
             <Reveal key={i} delay={i * 0.08}>
               {photo ? (
-                <div className="card card-hover h-full overflow-hidden text-center">
-                  <div className="relative">
-                    <Picture image={photo} alt={str(it.title)} fit="contain" className="aspect-[4/3] w-full" sizes="(min-width:640px) 33vw, 100vw" />
-                    <span className="absolute -bottom-5 left-1/2 grid h-11 w-11 -translate-x-1/2 place-items-center rounded-full bg-surface text-primary shadow-md ring-4 ring-surface">
-                      <IconByName name={it.icon} className="h-5 w-5" />
-                    </span>
+                <article className="group relative isolate aspect-[100/78] overflow-hidden rounded-[1.75rem] bg-soft shadow-[0_18px_40px_-22px_rgba(90,50,52,0.55)] sm:aspect-[4/5]">
+                  <Picture image={photo} alt={str(it.title)} className="absolute inset-0 -z-10 transition-transform duration-[900ms] ease-out group-hover:scale-[1.06]" sizes="(min-width:640px) 33vw, 100vw" />
+                  <div aria-hidden className="absolute inset-0 -z-10 bg-gradient-to-t from-[#3a2022]/85 via-[#3a2022]/30 to-transparent to-60%" />
+                  <span className="absolute left-5 top-5 grid h-12 w-12 place-items-center rounded-full bg-white/80 text-primary shadow-sm ring-1 ring-white/60 backdrop-blur-md transition-transform duration-500 group-hover:rotate-[8deg] group-hover:scale-110">
+                    <IconByName name={it.icon} className="h-5 w-5" />
+                  </span>
+                  <div className="absolute inset-x-0 bottom-0 p-6 text-left">
+                    <span aria-hidden className="mb-3 block h-0.5 w-7 rounded-full bg-white/90 transition-all duration-500 group-hover:w-12" />
+                    <h3 className="font-heading text-2xl font-semibold text-white">{str(it.title)}</h3>
+                    <p className="mt-1.5 text-sm leading-snug text-white/90">{str(it.text)}</p>
                   </div>
-                  <div className="px-6 pb-6 pt-9">
-                    <h3 className="font-heading text-xl font-semibold">{str(it.title)}</h3>
-                    <p className="mt-2 text-sm text-muted">{str(it.text)}</p>
-                  </div>
-                </div>
+                </article>
               ) : (
                 <div className="card card-hover h-full p-6 text-center">
                   <span className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-full bg-soft text-primary">
