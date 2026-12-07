@@ -17,6 +17,7 @@
     "db:seed": "ts-node --transpile-only prisma/seed.ts",
     "db:catalogue": "ts-node --transpile-only prisma/seed-catalogue.ts",
     "db:legal": "ts-node --transpile-only prisma/seed-legal.ts",
+    "admin:reset": "ts-node --transpile-only prisma/reset-admin.ts",
     "vapid:generate": "web-push generate-vapid-keys --json",
     "db:reset": "prisma migrate reset --force"
   },
