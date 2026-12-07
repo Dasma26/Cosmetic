@@ -11,6 +11,8 @@ import type { ProductCard } from '@/lib/types';
 import { NewsletterForm } from './newsletter-form';
 import { ProductCardView, Stars } from './product-card';
 import { VideosBlock } from './video-block';
+import { Picture } from './picture';
+import type { MediaImage } from '@/lib/types';
 import { ContactForm, FaqAccordion, GalleryGrid, IconByName, Reveal, SafeHtml, SectionTitle, ServiceCard } from './parts';
 
 type Data = Record<string, any>;
@@ -90,17 +92,36 @@ function Benefits({ d }: { d: Data }) {
   return (
     <Wrap className="!py-10 sm:!py-14">
       <div className="grid gap-4 sm:grid-cols-3">
-        {items.map((it, i) => (
-          <Reveal key={i} delay={i * 0.08}>
-            <div className="card card-hover h-full p-6 text-center">
-              <span className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-full bg-soft text-primary">
-                <IconByName name={it.icon} className="h-6 w-6" />
-              </span>
-              <h3 className="font-heading text-xl font-semibold">{str(it.title)}</h3>
-              <p className="mt-2 text-sm text-muted">{str(it.text)}</p>
-            </div>
-          </Reveal>
-        ))}
+        {items.map((it, i) => {
+          // Une photo choisie dans l'admin prime ; sinon la photo liée à la carte ; sinon l'icône seule
+          const photo = (it.imageUrl ? ({ url: str(it.imageUrl) } as unknown as MediaImage) : (it.media as MediaImage | null | undefined)) ?? null;
+          return (
+            <Reveal key={i} delay={i * 0.08}>
+              {photo ? (
+                <div className="card card-hover h-full overflow-hidden text-center">
+                  <div className="relative">
+                    <Picture image={photo} alt={str(it.title)} fit="contain" className="aspect-[4/3] w-full" sizes="(min-width:640px) 33vw, 100vw" />
+                    <span className="absolute -bottom-5 left-1/2 grid h-11 w-11 -translate-x-1/2 place-items-center rounded-full bg-surface text-primary shadow-md ring-4 ring-surface">
+                      <IconByName name={it.icon} className="h-5 w-5" />
+                    </span>
+                  </div>
+                  <div className="px-6 pb-6 pt-9">
+                    <h3 className="font-heading text-xl font-semibold">{str(it.title)}</h3>
+                    <p className="mt-2 text-sm text-muted">{str(it.text)}</p>
+                  </div>
+                </div>
+              ) : (
+                <div className="card card-hover h-full p-6 text-center">
+                  <span className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-full bg-soft text-primary">
+                    <IconByName name={it.icon} className="h-6 w-6" />
+                  </span>
+                  <h3 className="font-heading text-xl font-semibold">{str(it.title)}</h3>
+                  <p className="mt-2 text-sm text-muted">{str(it.text)}</p>
+                </div>
+              )}
+            </Reveal>
+          );
+        })}
       </div>
     </Wrap>
   );
