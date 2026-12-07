@@ -14,6 +14,8 @@ import type { FaqItem, GalleryEntry, PublicService, SitePage } from '@/lib/shop-
 import { EmptyState, ErrorState, PageLoader, Skeleton } from '@/components/ui/feedback';
 import { BlockRenderer } from './blocks';
 import { ContactForm, FaqAccordion, GalleryGrid } from './parts';
+import { SocialLinks } from './social-links';
+import { publicSocials } from '@/lib/socials';
 import { usePageMeta } from './use-page-meta';
 
 function Hero({ title, text }: { title: string; text?: string }) {
@@ -133,6 +135,12 @@ export function ContactPage() {
               </div>
             </motion.div>
           ))}
+          {!!publicSocials(shop?.socials).length && (
+            <motion.div initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.1 + infos.length * 0.08 }} className="card p-4">
+              <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted">{t('Suivez-nous', 'Follow us')}</p>
+              <SocialLinks />
+            </motion.div>
+          )}
         </div>
       </div>
     </>

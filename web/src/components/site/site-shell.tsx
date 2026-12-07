@@ -2,9 +2,9 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useState, type ReactNode } from 'react';
+import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Facebook, Instagram, Mail, MapPin, Menu, MessageCircle, Music2, Palmtree, Phone, Search, User, X, ChevronDown } from 'lucide-react';
+import { Mail, MapPin, Menu, Palmtree, Phone, Search, User, X, ChevronDown } from 'lucide-react';
 import { Logo, LangSwitch, ThemeToggle } from '@/components/brand/brand';
 import { Drawer } from '@/components/ui/overlay';
 import { useAuth } from '@/lib/auth';
@@ -16,6 +16,9 @@ import type { MenuItem } from '@/lib/types';
 import { CartButton, CartDrawer } from './cart-drawer';
 import { InstallButton, InstallPrompt } from './install-prompt';
 import { NewsletterForm } from './newsletter-form';
+import { SocialLinks } from './social-links';
+import { useJsonLd } from './use-page-meta';
+import { publicSocials } from '@/lib/socials';
 import { SearchOverlay } from './search-overlay';
 
 function useMenu(key: string, fallback: MenuItem[]): MenuItem[] {
@@ -113,6 +116,7 @@ function MobileMenu({ open, onClose, items }: { open: boolean; onClose: () => vo
         <LangSwitch />
         <ThemeToggle />
       </div>
+      <SocialLinks className="mt-6" size="sm" />
     </Drawer>
   );
 }
@@ -205,24 +209,19 @@ function Header() {
   );
 }
 
-const socialUrl = (key: string, value: string): string => {
-  if (/^https?:\/\//.test(value)) return value;
-  const v = value.replace(/^@/, '');
-  if (key === 'whatsapp') return `https://wa.me/${v.replace(/\D/g, '')}`;
-  if (key === 'instagram') return `https://instagram.com/${v}`;
-  if (key === 'tiktok') return `https://tiktok.com/@${v}`;
-  if (key === 'facebook') return `https://facebook.com/${v}`;
-  return value;
-};
-
 function Footer() {
   const { t } = useI18n();
   const site = useSite();
   const legal = useMenu('footer-legal', []);
   const shop = site?.shop;
   const modules = site?.tenant.modules ?? {};
-  const socials = Object.entries(shop?.socials ?? {}).filter(([, v]) => !!v) as [string, string][];
-  const icons: Record<string, typeof Instagram> = { instagram: Instagram, facebook: Facebook, tiktok: Music2, whatsapp: MessageCircle };
+  // Données structurées « Organization » : relie le site à ses comptes de réseaux sociaux (SEO)
+  const sameAs = useMemo(() => publicSocials(shop?.socials).filter((l) => l.key !== 'whatsapp').map((l) => l.href), [shop?.socials]);
+  const orgLd = useMemo(
+    () => (shop?.name ? { '@context': 'https://schema.org', '@type': 'Organization', name: shop.name, ...(sameAs.length ? { sameAs } : {}) } : null),
+    [shop?.name, sameAs],
+  );
+  useJsonLd(orgLd);
   const links: MenuItem[] = [
     ...(modules.shop !== false ? [{ label: t('Boutique', 'Shop'), href: '/boutique' }] : []),
     ...(modules.booking !== false ? [{ label: t('Prendre rendez-vous', 'Book an appointment'), href: '/rendez-vous' }] : []),
@@ -239,18 +238,7 @@ function Footer() {
         <div>
           <Logo large />
           <p className="mt-4 max-w-xs text-sm leading-relaxed text-muted">{t("L'expertise du soin capillaire au service de vos cheveux.", 'Hair care expertise, devoted to your hair.')}</p>
-          {!!socials.length && (
-            <div className="mt-5 flex gap-2">
-              {socials.map(([k, v]) => {
-                const Icon = icons[k] ?? Mail;
-                return (
-                  <a key={k} href={socialUrl(k, v)} target="_blank" rel="noopener noreferrer" aria-label={k} className="grid h-10 w-10 place-items-center rounded-full border border-line transition hover:-translate-y-0.5 hover:border-primary hover:bg-primary hover:text-on-primary">
-                    <Icon className="h-[1.1rem] w-[1.1rem]" />
-                  </a>
-                );
-              })}
-            </div>
-          )}
+          <SocialLinks className="mt-5" />
           <InstallButton className="mt-5 inline-flex items-center gap-2 rounded-full border border-line px-4 py-2 text-sm text-muted transition hover:border-primary hover:text-primary" />
         </div>
         <div>

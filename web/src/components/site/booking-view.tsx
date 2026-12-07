@@ -342,7 +342,7 @@ export function BookingView() {
         {step !== 'service' && service && (
           <aside className="lg:sticky lg:top-24 lg:self-start">
             <div className="card overflow-hidden">
-              {service.images[0] && <div className="aspect-[16/9]"><Picture image={service.images[0]} alt={L(service.name)} sizes="352px" /></div>}
+              {service.images[0] && <div className="aspect-[16/9]"><Picture image={service.images[0]} alt={L(service.name)} fit="contain" className="h-full w-full" sizes="352px" /></div>}
               <div className="space-y-3 p-5">
                 <h3 className="font-heading text-lg font-semibold">{L(service.name)}</h3>
                 {!!q?.options.length && (

@@ -16,6 +16,7 @@ docker compose up -d            # PostgreSQL + Redis + Mailpit (boîte mail de t
 npx prisma migrate dev --name init   # crée les tables (à lancer UNE fois, commit du dossier prisma/migrations)
 # (si vous aviez déjà une base : npx prisma migrate dev --name campagnes-avis-paniers)
 npm run db:seed                 # boutique « dasma », super-admin, admin, données de démonstration
+npm run db:catalogue            # catalogue réel (9 produits, photos, prestation microlocks) — nécessite STORAGE_DRIVER=s3 (R2)
 npm run start:dev               # API sur http://localhost:4000 — Swagger : http://localhost:4000/docs
 ```
 

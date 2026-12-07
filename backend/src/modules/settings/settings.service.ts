@@ -1,3 +1,4 @@
+import { isHttpUrl, validateSocials } from '../../common/utils/socials';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -144,9 +145,13 @@ export class SettingsService {
         if (v.enabled !== undefined && typeof v.enabled !== 'boolean') fail('Valeur invalide');
         if (v.until && Number.isNaN(Date.parse(v.until))) fail('Date de retour invalide');
         break;
-      case 'shop':
+      case 'shop': {
         if (v.email && !EMAIL.test(v.email)) fail('E-mail de la boutique invalide');
+        const socialsError = validateSocials(v.socials);
+        if (socialsError) fail(socialsError);
+        if (v.mediatorUrl && !isHttpUrl(String(v.mediatorUrl))) fail('Le site du médiateur doit commencer par https://');
         break;
+      }
       default:
         break;
     }

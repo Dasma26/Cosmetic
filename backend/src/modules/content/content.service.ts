@@ -1,3 +1,4 @@
+import { publicSocials } from '../../common/utils/socials';
 import { BadRequestException, ConflictException, Injectable, NotFoundException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma, Tenant } from '@prisma/client';
@@ -77,7 +78,7 @@ export class ContentService {
         email: shop.email ?? null,
         phone: shop.phone ?? null,
         address: shop.address ?? null,
-        socials: shop.socials ?? {},
+        socials: publicSocials(shop.socials),
         returnPolicyDays: shop.returnPolicyDays ?? 14,
       },
       checkout: {

@@ -240,7 +240,7 @@ export function ServiceCard({ service: s, index = 0 }: { service: PublicService;
     <motion.article initial={{ opacity: 0, y: 24 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ delay: Math.min(index, 5) * 0.07 }} whileTap={{ scale: 0.985 }} className="card card-hover group flex flex-col overflow-hidden">
       <Link href={`/rendez-vous?service=${s.slug}`} className="flex flex-1 flex-col">
         <div className="relative aspect-[16/10] overflow-hidden bg-soft">
-          {s.images[0] ? <Picture image={s.images[0]} alt={L(s.name)} className="absolute inset-0 transition duration-700 group-hover:scale-105" sizes="(min-width:1024px) 33vw, 100vw" /> : <div className="absolute inset-0 grid place-items-center text-primary/40"><Sparkles className="h-12 w-12" /></div>}
+          {s.images[0] ? <Picture image={s.images[0]} alt={L(s.name)} fit="contain" className="absolute inset-0 transition duration-700 group-hover:scale-[1.03]" sizes="(min-width:1024px) 33vw, 100vw" /> : <div className="absolute inset-0 grid place-items-center text-primary/40"><Sparkles className="h-12 w-12" /></div>}
         </div>
         <div className="flex flex-1 flex-col gap-2 p-5">
           <h3 className="font-heading text-lg font-semibold leading-snug">{L(s.name)}</h3>

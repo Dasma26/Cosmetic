@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useEffect, useMemo, useState, type FormEvent } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Bell, Check, ChevronLeft, ChevronRight, Heart, Leaf, Minus, Plus, Share2, ShoppingBag, Truck } from 'lucide-react';
+import { Bell, Check, ChevronLeft, ChevronRight, Heart, Leaf, Maximize2, Minus, Plus, Share2, ShoppingBag, Truck } from 'lucide-react';
 import { api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useCart } from '@/lib/cart';
@@ -13,6 +13,7 @@ import { useI18n } from '@/lib/i18n';
 import { useSite } from '@/lib/theme';
 import type { ProductDetail } from '@/lib/shop-types';
 import { Badge, ErrorState, PageLoader } from '@/components/ui/feedback';
+import { Modal } from '@/components/ui/overlay';
 import { Tabs } from '@/components/ui/layout-bits';
 import { useToast } from '@/components/ui/toast';
 import { Picture } from './picture';
@@ -27,6 +28,7 @@ function Gallery({ product }: { product: ProductDetail }) {
   const { L } = useI18n();
   const [i, setI] = useState(0);
   const [dir, setDir] = useState(1);
+  const [zoom, setZoom] = useState(false);
   const images = product.images;
   const go = (n: number) => {
     setDir(n > i ? 1 : -1);
@@ -53,9 +55,12 @@ function Gallery({ product }: { product: ProductDetail }) {
             }}
             className="absolute inset-0"
           >
-            <Picture image={images[i]} alt={L(images[i].alt) || L(product.name)} priority sizes="(min-width:1024px) 50vw, 100vw" className="pointer-events-none" />
+            <Picture image={images[i]} alt={L(images[i].alt) || L(product.name)} fit="contain" priority sizes="(min-width:1024px) 50vw, 100vw" className="pointer-events-none h-full w-full" />
           </motion.div>
         </AnimatePresence>
+        <button type="button" onClick={() => setZoom(true)} className="absolute right-3 top-3 z-10 grid h-10 w-10 place-items-center rounded-full bg-canvas/90 shadow backdrop-blur transition hover:scale-105" aria-label="Agrandir la photo">
+          <Maximize2 className="h-[1.05rem] w-[1.05rem]" />
+        </button>
         {images.length > 1 && (
           <>
             <button type="button" onClick={() => go(i - 1)} className="absolute left-3 top-1/2 hidden -translate-y-1/2 rounded-full bg-canvas/90 p-2 shadow backdrop-blur sm:block" aria-label="←">
@@ -76,11 +81,15 @@ function Gallery({ product }: { product: ProductDetail }) {
         <div className="hidden gap-2 sm:flex">
           {images.map((img, k) => (
             <button key={img.id} type="button" onClick={() => go(k)} className={cx('h-20 w-16 overflow-hidden rounded-xl border-2 transition', k === i ? 'border-primary' : 'border-transparent opacity-70 hover:opacity-100')}>
-              <Picture image={img} alt="" sizes="64px" />
+              <Picture image={img} alt="" fit="contain" className="h-full w-full" sizes="64px" />
             </button>
           ))}
         </div>
       )}
+      <Modal open={zoom} onClose={() => setZoom(false)} title={L(product.name)} size="lg">
+        {/* eslint-disable-next-line @next/next/no-img-element */}
+        <img src={images[i].jpegUrl ?? images[i].url ?? ''} alt={L(images[i].alt) || L(product.name)} className="mx-auto mb-3 max-h-[72dvh] w-auto max-w-full rounded-2xl object-contain" />
+      </Modal>
     </div>
   );
 }

@@ -28,7 +28,7 @@ export interface SettingsPayload {
 export const useSettings = () => useQuery({ queryKey: ['admin', 'settings'], queryFn: () => api.get<SettingsPayload>('/admin/settings') });
 
 /** Brouillon local d'une section de réglages + enregistrement / réinitialisation */
-function useSection(section: string, base: Obj | undefined) {
+export function useSection(section: string, base: Obj | undefined) {
   const qc = useQueryClient();
   const { t } = useI18n();
   const confirm = useConfirm();
@@ -77,9 +77,14 @@ export function ShopSection({ base }: { base: Obj | undefined }) {
   const s = useSection('shop', base);
   const d = s.draft;
   const addr = d.address ?? {};
-  const soc = d.socials ?? {};
+  // Les réseaux sociaux ont leur propre onglet : on ne les renvoie jamais d'ici (évite d'écraser avec une ancienne valeur)
+  const saveShop = () => {
+    // eslint-disable-next-line @typescript-eslint/no-unused-vars
+    const { socials, ...rest } = d;
+    return s.save(rest);
+  };
   return (
-    <EditableSection title={t('Identité et mentions légales', 'Identity and legal details')} description={t('Affichées sur le site, les factures et les e-mails.', 'Shown on the site, invoices and emails.')} onSave={() => s.save()} onCancel={s.cancel}>
+    <EditableSection title={t('Identité et mentions légales', 'Identity and legal details')} description={t('Affichées sur le site, les factures et les e-mails.', 'Shown on the site, invoices and emails.')} onSave={saveShop} onCancel={s.cancel}>
       <div className="space-y-4">
         <Grid>
           <Field label={t('Nom commercial', 'Trade name')}><Input value={d.tradeName ?? ''} onChange={(e) => s.set({ tradeName: e.target.value })} /></Field>
@@ -88,6 +93,10 @@ export function ShopSection({ base }: { base: Obj | undefined }) {
           <Field label={t('Téléphone', 'Phone')}><Input type="tel" value={d.phone ?? ''} onChange={(e) => s.set({ phone: e.target.value })} /></Field>
           <Field label="SIRET"><Input value={d.siret ?? ''} onChange={(e) => s.set({ siret: e.target.value })} /></Field>
           <Field label={t('N° de TVA', 'VAT number')}><Input value={d.vatNumber ?? ''} onChange={(e) => s.set({ vatNumber: e.target.value })} /></Field>
+          <Field label={t('Forme juridique', 'Legal form')}><Input value={d.legalForm ?? ''} onChange={(e) => s.set({ legalForm: e.target.value })} placeholder={t('Entreprise individuelle, SASU…', 'Sole trader, Ltd…')} /></Field>
+          <Field label={t('Directeur de la publication', 'Publication director')}><Input value={d.responsiblePerson ?? ''} onChange={(e) => s.set({ responsiblePerson: e.target.value })} placeholder={t('Nom et prénom', 'Full name')} /></Field>
+          <Field label={t('Médiateur de la consommation', 'Consumer mediator')}><Input value={d.mediatorName ?? ''} onChange={(e) => s.set({ mediatorName: e.target.value })} placeholder={t('Nom du médiateur', 'Mediator name')} /></Field>
+          <Field label={t('Site du médiateur', 'Mediator website')}><Input type="url" inputMode="url" value={d.mediatorUrl ?? ''} onChange={(e) => s.set({ mediatorUrl: e.target.value })} placeholder="https://…" /></Field>
         </Grid>
         <Field label={t('Adresse', 'Address')}>
           <div className="space-y-3">
@@ -99,11 +108,6 @@ export function ShopSection({ base }: { base: Obj | undefined }) {
             </Grid>
           </div>
         </Field>
-        <Grid>
-          {(['instagram', 'tiktok', 'facebook', 'whatsapp'] as const).map((k) => (
-            <Field key={k} label={k[0].toUpperCase() + k.slice(1)}><Input value={soc[k] ?? ''} onChange={(e) => s.set({ socials: { ...soc, [k]: e.target.value || null } })} placeholder={k === 'whatsapp' ? '+33…' : 'https://…'} /></Field>
-          ))}
-        </Grid>
         <Grid cols={3}>
           <Field label={t('Préfixe des commandes', 'Order prefix')}><Input value={d.orderPrefix ?? ''} onChange={(e) => s.set({ orderPrefix: e.target.value })} placeholder="DAS" /></Field>
           <Field label={t('Préfixe des factures', 'Invoice prefix')}><Input value={d.invoicePrefix ?? ''} onChange={(e) => s.set({ invoicePrefix: e.target.value })} placeholder="FA" /></Field>

@@ -57,8 +57,8 @@ export function ProductCardView({ product: p, index = 0 }: { product: Card; inde
       className="card card-hover group relative flex flex-col overflow-hidden"
     >
       <Link href={href} className="relative block aspect-[4/5] overflow-hidden bg-soft" aria-label={L(p.name)}>
-        <Picture image={p.image} alt={L(p.name)} className="absolute inset-0 transition duration-700 group-hover:scale-105" sizes="(min-width:1024px) 25vw, 50vw" />
-        {p.hoverImage && <Picture image={p.hoverImage} alt="" className="absolute inset-0 opacity-0 transition duration-500 group-hover:opacity-100" sizes="(min-width:1024px) 25vw, 50vw" />}
+        <Picture image={p.image} alt={L(p.name)} fit="contain" className="absolute inset-0 transition duration-700 group-hover:scale-[1.04]" sizes="(min-width:1024px) 25vw, 50vw" />
+        {p.hoverImage && <Picture image={p.hoverImage} alt="" fit="contain" className="absolute inset-0 opacity-0 transition duration-500 group-hover:opacity-100" sizes="(min-width:1024px) 25vw, 50vw" />}
         <div className="absolute left-3 top-3 flex flex-col items-start gap-1">
           {p.isNew && <Badge tone="primary">{t('Nouveau', 'New')}</Badge>}
           {p.badges.includes('BESTSELLER') && <Badge tone="success">{t('Best-seller', 'Best seller')}</Badge>}
@@ -87,7 +87,7 @@ export function ProductCardView({ product: p, index = 0 }: { product: Card; inde
             <span>({p.reviewCount})</span>
           </div>
         )}
-        <Link href={href} className="line-clamp-2 font-heading text-[1.02rem] font-semibold leading-snug transition-colors hover:text-primary">
+        <Link href={href} className="line-clamp-3 font-heading text-[0.95rem] font-semibold leading-snug transition-colors hover:text-primary sm:text-[1.02rem]">
           {L(p.name)}
         </Link>
         {p.subtitle && <p className="line-clamp-1 text-sm text-muted">{L(p.subtitle)}</p>}

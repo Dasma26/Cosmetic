@@ -96,7 +96,7 @@ export function SearchOverlay({ open, onClose }: { open: boolean; onClose: () =>
                     <motion.li key={p.id} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.03 }}>
                       <Link href={`/boutique/${p.slug}`} onClick={onClose} className="card card-hover flex items-center gap-3 p-2.5">
                         <span className="h-16 w-16 shrink-0 overflow-hidden rounded-xl bg-soft">
-                          <Picture image={p.image} alt={L(p.name)} sizes="64px" />
+                          <Picture image={p.image} alt={L(p.name)} fit="contain" className="h-full w-full" sizes="64px" />
                         </span>
                         <span className="min-w-0">
                           <span className="line-clamp-2 text-sm font-medium leading-snug">{L(p.name)}</span>

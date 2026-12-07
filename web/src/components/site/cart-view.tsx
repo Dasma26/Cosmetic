@@ -159,7 +159,7 @@ export function CartView() {
                 {lines.map((l) => (
                   <motion.li key={l.variantId} layout initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, x: -50 }} className="card flex gap-4 p-3 sm:p-4">
                     <Link href={`/boutique/${l.slug}`} className="h-28 w-24 shrink-0 overflow-hidden rounded-2xl bg-soft sm:h-32 sm:w-28">
-                      <Picture image={l.image} alt={L(l.name)} sizes="112px" />
+                      <Picture image={l.image} alt={L(l.name)} fit="contain" className="h-full w-full" sizes="112px" />
                     </Link>
                     <div className="flex min-w-0 flex-1 flex-col">
                       <div className="flex items-start justify-between gap-2">

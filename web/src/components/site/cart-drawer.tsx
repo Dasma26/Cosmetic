@@ -109,7 +109,7 @@ export function CartDrawer() {
               {lines.map((l) => (
                 <motion.li key={l.variantId} layout initial={{ opacity: 0, x: 24 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -40, height: 0 }} className="flex gap-3">
                   <Link href={`/boutique/${l.slug}`} onClick={closeDrawer} className="h-20 w-20 shrink-0 overflow-hidden rounded-2xl bg-soft">
-                    <Picture image={l.image} alt={L(l.name)} sizes="80px" />
+                    <Picture image={l.image} alt={L(l.name)} fit="contain" className="h-full w-full" sizes="80px" />
                   </Link>
                   <div className="min-w-0 flex-1">
                     <div className="flex items-start justify-between gap-2">

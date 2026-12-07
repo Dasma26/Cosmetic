@@ -200,7 +200,7 @@ export async function bootstrapTenant(
         address: { line1: '', postalCode: '', city: '', country: 'FR' },
         siret: null,
         vatNumber: null,
-        socials: { instagram: null, tiktok: null, facebook: null, whatsapp: null },
+        socials: { instagram: null, tiktok: null, facebook: null, linkedin: null, youtube: null, whatsapp: null },
         returnPolicyDays: 14,
       },
       notifications: { adminEmails: opts.email ? [opts.email] : [], senderName: opts.name, replyTo: opts.email ?? null },

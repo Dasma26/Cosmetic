@@ -77,9 +77,14 @@ export class ImageProcessorService {
     const meta = await sharp(base).metadata();
     const srcWidth = meta.width ?? 0;
     const variants: Variant[] = [];
+    let nativeDone = false;
     for (const { size, width } of SIZES) {
-      // On ne génère pas de taille supérieure à l'image (sauf la plus petite)
-      if (width > srcWidth && size !== 'sm') continue;
+      // Jamais d'agrandissement : la première taille supérieure à l'image est générée à la largeur native
+      // (une photo de 1254 px donne ainsi une version « lg » nette de 1254 px, et non 800 px)
+      if (width > srcWidth && size !== 'sm') {
+        if (nativeDone || srcWidth < 850) continue;
+        nativeDone = true;
+      }
       const resized = sharp(base).resize({ width, withoutEnlargement: true });
       const webp = await resized.clone().webp({ quality: 80, effort: 4 }).toBuffer({ resolveWithObject: true });
       variants.push({ size, format: 'webp', buffer: webp.data, width: webp.info.width, height: webp.info.height });
