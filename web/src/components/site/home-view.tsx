@@ -15,5 +15,5 @@ export function HomeView() {
   usePageMeta(data?.seo?.title || undefined, data?.seo?.description || undefined);
   if (isLoading) return <PageLoader />;
   if (isError || !data) return <div className="mx-auto max-w-xl px-4 py-20"><ErrorState onRetry={() => refetch()} /></div>;
-  return <BlockRenderer blocks={data.blocks} />;
+  return <BlockRenderer blocks={data.blocks} home />;
 }

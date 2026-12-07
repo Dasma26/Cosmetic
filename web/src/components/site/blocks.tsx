@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { motion } from 'framer-motion';
-import { ArrowRight, CalendarHeart, Quote, Star } from 'lucide-react';
+import { ArrowRight, CalendarHeart, Mail, Quote, Star } from 'lucide-react';
 import { useI18n } from '@/lib/i18n';
 import { cx } from '@/lib/format';
 import { useSite } from '@/lib/theme';
@@ -12,7 +12,6 @@ import { NewsletterForm } from './newsletter-form';
 import { ProductCardView, Stars } from './product-card';
 import { VideosBlock } from './video-block';
 import { Picture } from './picture';
-import type { MediaImage } from '@/lib/types';
 import { ContactForm, FaqAccordion, GalleryGrid, IconByName, Reveal, SafeHtml, SectionTitle, ServiceCard } from './parts';
 
 type Data = Record<string, any>;
@@ -35,119 +34,142 @@ function CtaLink({ cta, variant = 'primary', className }: { cta?: { label?: stri
 }
 
 const Wrap = ({ children, className, id }: { children: React.ReactNode; className?: string; id?: string }) => (
-  <section id={id} className={cx('mx-auto max-w-7xl px-4 py-14 sm:px-6 sm:py-20', className)}>
+  <section id={id} className={cx('mx-auto max-w-7xl px-4 py-6 sm:px-6 sm:py-10', className)}>
     {children}
   </section>
 );
 
-function Hero({ d }: { d: Data }) {
+/** Photos de plusieurs produits côte à côte : montre toute la gamme dès le haut de page */
+function Showcase({ products }: { products: ProductCard[] }) {
+  const list = products.filter((p) => p.image).slice(0, 4);
+  if (!list.length) return null;
+  const tilt = [-4, 2, -2, 4];
+  return (
+    <div className="relative mx-auto flex w-full max-w-md items-end justify-center py-2 lg:max-w-none">
+      <div aria-hidden className="absolute inset-x-2 inset-y-0 -z-10 rounded-[2rem] bg-primary/10 lg:rounded-l-[7rem]" />
+      {list.map((p, i) => (
+        <motion.div
+          key={p.id}
+          initial={{ opacity: 0, y: 18 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ delay: 0.15 + i * 0.08, duration: 0.5 }}
+          className="relative -ml-3 w-[24%] shrink-0 first:ml-0"
+          style={{ rotate: `${tilt[i]}deg`, marginTop: i % 2 ? 14 : 0, zIndex: i % 2 ? 1 : 2 }}
+        >
+          <Link href={`/boutique/${p.slug}`} className="block overflow-hidden rounded-xl shadow-lg ring-2 ring-canvas transition hover:scale-105 sm:rounded-2xl" aria-label={String(p.name?.fr ?? '')}>
+            <Picture image={p.image} alt="" className="aspect-[4/5] w-full" sizes="(min-width:1024px) 14vw, 24vw" />
+          </Link>
+        </motion.div>
+      ))}
+    </div>
+  );
+}
+
+function Hero({ d, products }: { d: Data; products: ProductCard[] }) {
   const { t } = useI18n();
   const site = useSite();
   const booking = site?.tenant.modules.booking !== false;
+  const hasPhoto = !!d.imageUrl;
+  const hasVisual = hasPhoto || products.some((p) => p.image);
+  const btn = '!px-4 !py-2.5 text-[0.78rem] uppercase tracking-wide sm:!px-6 sm:!py-3 sm:text-sm';
   return (
-    <section className="relative overflow-hidden bg-gradient-to-b from-surface to-canvas">
-      <motion.div className="pointer-events-none absolute -left-24 top-10 h-72 w-72 rounded-full bg-primary/15 blur-3xl" animate={{ x: [0, 30, 0], y: [0, 20, 0] }} transition={{ duration: 12, repeat: Infinity }} />
-      <motion.div className="pointer-events-none absolute -right-20 bottom-0 h-80 w-80 rounded-full bg-primary/10 blur-3xl" animate={{ x: [0, -30, 0], y: [0, -20, 0] }} transition={{ duration: 15, repeat: Infinity }} />
-      <div className={cx('relative mx-auto grid max-w-7xl items-center gap-10 px-4 py-14 sm:px-6 sm:py-20 lg:py-28', d.imageUrl && 'lg:grid-cols-2')}>
-        <div className={cx(!d.imageUrl && 'mx-auto max-w-3xl text-center')}>
+    <section className="relative overflow-hidden bg-gradient-to-br from-soft via-surface to-canvas">
+      <motion.div className="pointer-events-none absolute -right-24 -top-16 hidden h-80 w-80 rounded-full bg-primary/15 blur-3xl sm:block" animate={{ x: [0, -24, 0], y: [0, 16, 0] }} transition={{ duration: 14, repeat: Infinity }} />
+      <div className={cx('relative mx-auto grid max-w-7xl items-center gap-3 px-4 py-4 sm:gap-6 sm:px-6 sm:py-8 lg:py-12', hasVisual && 'lg:grid-cols-[1.05fr_1fr] lg:gap-10')}>
+        <div className={cx(!hasVisual && 'mx-auto max-w-3xl text-center')}>
+          <motion.h1 initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }} className="font-heading text-[1.9rem] font-semibold leading-[1.08] sm:text-5xl lg:text-6xl">
+            {str(d.title)}
+          </motion.h1>
           {d.tagline && (
-            <motion.p initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="mb-4 text-xs font-semibold uppercase tracking-[0.3em] text-primary">
+            <motion.p initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.08 }} className="mt-1 font-heading text-[1.05rem] italic leading-snug text-primary sm:mt-3 sm:text-2xl lg:text-3xl">
               {str(d.tagline)}
             </motion.p>
           )}
-          <motion.h1 initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.08, duration: 0.6 }} className="font-heading text-4xl font-semibold leading-[1.1] sm:text-5xl lg:text-6xl">
-            {str(d.title)}
-          </motion.h1>
+          <span aria-hidden className={cx('my-2.5 block h-0.5 w-12 rounded-full bg-primary sm:my-4 sm:w-20', !hasVisual && 'mx-auto')} />
           {d.text && (
-            <motion.p initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.18 }} className={cx('mt-5 text-lg leading-relaxed text-muted', !d.imageUrl && 'mx-auto max-w-xl')}>
+            <motion.p initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.16 }} className={cx('max-w-md text-[0.85rem] leading-snug text-muted sm:text-base lg:text-lg', !hasVisual && 'mx-auto')}>
               {str(d.text)}
             </motion.p>
           )}
-          <motion.div initial={{ opacity: 0, y: 16 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.28 }} className={cx('mt-8 flex flex-wrap gap-3', !d.imageUrl && 'justify-center')}>
-            <CtaLink cta={d.cta} />
+          <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.24 }} className={cx('mt-3 flex flex-wrap gap-2 sm:mt-6 sm:gap-3', !hasVisual && 'justify-center')}>
+            <CtaLink cta={d.cta} className={btn} />
             {booking && (
-              <Link href="/rendez-vous" className="btn btn-outline">
+              <Link href="/rendez-vous" className={cx('btn btn-outline', btn)}>
                 <CalendarHeart className="h-4 w-4" />
-                {t('Prendre rendez-vous', 'Book an appointment')}
+                {t('Rendez-vous', 'Book')}
               </Link>
             )}
           </motion.div>
         </div>
-        {d.imageUrl && (
-          <motion.div initial={{ opacity: 0, scale: 0.94 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: 0.15, duration: 0.7 }} className="relative mx-auto w-full max-w-md lg:max-w-none">
-            <div className="aspect-[4/5] overflow-hidden rounded-t-[999px] rounded-b-[2rem] bg-soft shadow-2xl">
+        {hasPhoto ? (
+          <motion.div initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: 0.12, duration: 0.6 }} className="relative mx-auto w-full max-w-[18rem] sm:max-w-md lg:max-w-none">
+            <div className="aspect-[5/4] overflow-hidden rounded-[2rem] bg-soft shadow-xl lg:aspect-[6/5] lg:rounded-l-[9rem] lg:rounded-r-[2rem]">
               {/* eslint-disable-next-line @next/next/no-img-element */}
               <img src={str(d.imageUrl)} alt={str(d.title)} className="h-full w-full object-cover" />
             </div>
-            <div className="absolute -bottom-3 -left-3 -z-10 h-full w-full rounded-t-[999px] rounded-b-[2rem] border-2 border-primary/30" />
           </motion.div>
+        ) : (
+          <Showcase products={products} />
         )}
       </div>
     </section>
   );
 }
 
+/** Bandeau Hydrater / Nourrir / Sublimer : pastille pleine + titre en capitales + phrase, sur une seule ligne */
 function Benefits({ d }: { d: Data }) {
   const items: Data[] = d.items ?? [];
+  if (!items.length) return null;
   return (
-    <Wrap className="!py-10 sm:!py-14">
-      <div className="grid gap-4 sm:grid-cols-3">
-        {items.map((it, i) => {
-          // Une photo choisie dans l'admin prime ; sinon la photo liée à la carte ; sinon l'icône seule
-          const fy = typeof it.focalY === 'number' ? Math.min(1, Math.max(0, it.focalY)) : 0.5;
-          const photo = (it.imageUrl ? ({ url: str(it.imageUrl), focal: { x: 0.5, y: fy } } as unknown as MediaImage) : (it.media as MediaImage | null | undefined)) ?? null;
-          return (
-            <Reveal key={i} delay={i * 0.08}>
-              {photo ? (
-                <article className="group relative isolate aspect-[100/78] overflow-hidden rounded-[1.75rem] bg-soft shadow-[0_18px_40px_-22px_rgba(90,50,52,0.55)] sm:aspect-[4/5]">
-                  <Picture image={photo} alt={str(it.title)} className="absolute inset-0 -z-10 transition-transform duration-[900ms] ease-out group-hover:scale-[1.06]" sizes="(min-width:640px) 33vw, 100vw" />
-                  <div aria-hidden className="absolute inset-0 -z-10 bg-gradient-to-t from-[#3a2022]/85 via-[#3a2022]/30 to-transparent to-60%" />
-                  <span className="absolute left-5 top-5 grid h-12 w-12 place-items-center rounded-full bg-white/80 text-primary shadow-sm ring-1 ring-white/60 backdrop-blur-md transition-transform duration-500 group-hover:rotate-[8deg] group-hover:scale-110">
-                    <IconByName name={it.icon} className="h-5 w-5" />
-                  </span>
-                  <div className="absolute inset-x-0 bottom-0 p-6 text-left">
-                    <span aria-hidden className="mb-3 block h-0.5 w-7 rounded-full bg-white/90 transition-all duration-500 group-hover:w-12" />
-                    <h3 className="font-heading text-2xl font-semibold text-white">{str(it.title)}</h3>
-                    <p className="mt-1.5 text-sm leading-snug text-white/90">{str(it.text)}</p>
-                  </div>
-                </article>
-              ) : (
-                <div className="card card-hover h-full p-6 text-center">
-                  <span className="mx-auto mb-4 grid h-14 w-14 place-items-center rounded-full bg-soft text-primary">
-                    <IconByName name={it.icon} className="h-6 w-6" />
-                  </span>
-                  <h3 className="font-heading text-xl font-semibold">{str(it.title)}</h3>
-                  <p className="mt-2 text-sm text-muted">{str(it.text)}</p>
-                </div>
-              )}
-            </Reveal>
-          );
-        })}
+    <section className="border-y border-line/70 bg-surface">
+      <div className="mx-auto grid max-w-7xl grid-cols-3 divide-x divide-line px-1 py-3 sm:px-6 sm:py-5">
+        {items.map((it, i) => (
+          <Reveal key={i} instant className="flex flex-col items-center gap-1.5 px-1.5 text-center sm:flex-row sm:gap-4 sm:px-6 sm:text-left">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary text-on-primary shadow-sm sm:h-14 sm:w-14">
+              <IconByName name={it.icon} className="h-4 w-4 sm:h-6 sm:w-6" />
+            </span>
+            <div className="min-w-0">
+              <h3 className="font-sans text-[0.7rem] font-bold uppercase tracking-wide sm:text-sm">{str(it.title)}</h3>
+              <p className="mt-0.5 text-[0.66rem] leading-tight text-muted sm:text-xs">{str(it.text)}</p>
+            </div>
+          </Reveal>
+        ))}
       </div>
-    </Wrap>
+    </section>
   );
 }
 
 function Collection({ d }: { d: Data }) {
   const { t } = useI18n();
+  const site = useSite();
+  const booking = site?.tenant.modules.booking !== false;
   const products: ProductCard[] = d.products ?? [];
   if (!products.length) return null;
+  const cta = '!px-4 !py-2.5 text-sm';
   return (
-    <Wrap>
+    <Wrap className="!py-4 sm:!py-8">
       <SectionTitle title={str(d.title) || t('Notre collection', 'Our collection')} />
-      <div className="-mx-4 flex snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-4 scrollbar-none sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 lg:grid-cols-3">
+      {/* Mobile : 2 rangées × 2 colonnes = 4 produits visibles, la 3e colonne dépasse pour inviter à faire défiler. Écran large : grille. */}
+      <div className="-mx-4 grid snap-x snap-mandatory auto-cols-[calc((100%-0.75rem)/2.25)] grid-flow-col grid-rows-2 gap-3 overflow-x-auto px-4 pb-3 scrollbar-none sm:mx-0 sm:auto-cols-auto sm:grid-flow-row sm:grid-rows-none sm:grid-cols-3 sm:gap-4 sm:overflow-visible sm:px-0 lg:grid-cols-6">
         {products.map((p, i) => (
-          <div key={p.id} className="w-[calc((100%-1rem)/2.3)] shrink-0 snap-start sm:w-auto">
-            <ProductCardView product={p} index={i} instant />
+          <div key={p.id} className="snap-start [&>article]:h-full">
+            <ProductCardView product={p} index={i} instant compact />
           </div>
         ))}
       </div>
-      <Reveal className="mt-8 text-center">
-        <Link href="/boutique" className="btn btn-outline">
-          {t('Voir toute la boutique', 'View the whole shop')}
+      {/* Le rendez-vous juste après les produits */}
+      <div className="mt-1 flex flex-wrap justify-center gap-2 sm:mt-6 sm:gap-3">
+        {booking && (
+          <Link href="/rendez-vous" className={cx('btn btn-primary', cta)}>
+            <CalendarHeart className="h-4 w-4" />
+            {t('Prendre rendez-vous', 'Book an appointment')}
+          </Link>
+        )}
+        <Link href="/boutique" className={cx('btn btn-outline', cta)}>
+          {t('Toute la boutique', 'Whole shop')}
           <ArrowRight className="h-4 w-4" />
         </Link>
-      </Reveal>
+      </div>
     </Wrap>
   );
 }
@@ -156,31 +178,32 @@ function Ritual({ d }: { d: Data }) {
   const highlights: Data[] = d.highlights ?? [];
   return (
     <section className="bg-surface">
-      <Wrap className={cx('grid items-center gap-10', d.imageUrl && 'lg:grid-cols-2')}>
+      <Wrap className={cx('grid items-center gap-4 !py-5 sm:gap-8 sm:!py-8', d.imageUrl && 'lg:grid-cols-2')}>
         {d.imageUrl && (
-          <Reveal>
-            <div className="relative mx-auto max-w-md">
-              <div className="aspect-[4/5] overflow-hidden rounded-[2rem] bg-soft shadow-xl">
-                {/* eslint-disable-next-line @next/next/no-img-element */}
-                <img src={str(d.imageUrl)} alt="" className="h-full w-full object-cover" loading="lazy" />
-              </div>
-              <div className="absolute -right-3 -top-3 -z-10 h-full w-full rounded-[2rem] border-2 border-primary/30" />
+          <Reveal instant className="lg:order-2">
+            <div className="mx-auto aspect-[16/7] max-w-xl overflow-hidden rounded-2xl bg-soft shadow-md sm:aspect-[16/8] lg:aspect-[4/3] lg:max-w-none lg:rounded-l-[8rem] lg:rounded-r-2xl">
+              {/* eslint-disable-next-line @next/next/no-img-element */}
+              <img src={str(d.imageUrl)} alt="" className="h-full w-full object-cover" loading="lazy" />
             </div>
           </Reveal>
         )}
-        <Reveal delay={0.1} className={cx(!d.imageUrl && 'mx-auto max-w-3xl text-center')}>
-          <h2 className="font-heading text-3xl font-semibold leading-tight sm:text-4xl">{str(d.title)}</h2>
-          <p className="mt-4 text-lg leading-relaxed text-muted">{str(d.text)}</p>
-          <ul className={cx('mt-6 flex flex-wrap gap-3', !d.imageUrl && 'justify-center')}>
-            {highlights.map((h, i) => (
-              <li key={i} className="inline-flex items-center gap-2 rounded-full border border-line bg-canvas px-4 py-2 text-sm font-medium">
-                <IconByName name={h.icon} className="h-4 w-4 text-primary" />
-                {str(h.label)}
-              </li>
-            ))}
-          </ul>
-          <div className="mt-7">
-            <CtaLink cta={d.cta} variant="outline" />
+        <Reveal instant className={cx(!d.imageUrl && 'mx-auto max-w-3xl text-center')}>
+          <h2 className="font-heading text-[1.25rem] font-semibold leading-tight sm:text-3xl">{str(d.title)}</h2>
+          <p className="mt-1.5 text-[0.85rem] leading-snug text-muted sm:mt-3 sm:text-base">{str(d.text)}</p>
+          {highlights.length > 0 && (
+            <ul className="mt-3 grid grid-cols-3 divide-x divide-line sm:mt-5">
+              {highlights.map((h, i) => (
+                <li key={i} className="flex flex-col items-center gap-1 px-1.5 text-center sm:flex-row sm:gap-2 sm:px-4 sm:text-left">
+                  <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-primary/40 text-primary sm:h-10 sm:w-10">
+                    <IconByName name={h.icon} className="h-4 w-4 sm:h-5 sm:w-5" />
+                  </span>
+                  <span className="text-[0.7rem] font-semibold leading-tight sm:text-sm">{str(h.label)}</span>
+                </li>
+              ))}
+            </ul>
+          )}
+          <div className={cx('mt-3 sm:mt-5', !d.imageUrl && 'text-center')}>
+            <CtaLink cta={d.cta} variant="outline" className="!px-4 !py-2 text-sm" />
           </div>
         </Reveal>
       </Wrap>
@@ -192,33 +215,36 @@ function Services({ d }: { d: Data }) {
   const services: PublicService[] = d.services ?? [];
   if (!services.length) return null;
   return (
-    <Wrap>
+    <Wrap className="!py-4 sm:!py-8">
       <SectionTitle title={str(d.title)} />
-      <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+      <div className="grid grid-cols-2 gap-3 sm:gap-5 lg:grid-cols-3">
         {services.slice(0, 6).map((s, i) => (
           <ServiceCard key={s.id} service={s} index={i} />
         ))}
       </div>
-      <Reveal className="mt-8 text-center">
-        <CtaLink cta={d.cta} />
-      </Reveal>
+      <div className="mt-3 text-center sm:mt-6">
+        <CtaLink cta={d.cta} className="!px-4 !py-2.5 text-sm" />
+      </div>
     </Wrap>
   );
 }
 
+/** Bandeau d'inscription : icône, titre et formulaire sur une même ligne */
 function NewsletterBlock({ d }: { d: Data }) {
   return (
-    <section className="px-4 py-10 sm:px-6">
-      <Reveal>
-        <div className="relative mx-auto max-w-5xl overflow-hidden rounded-[2rem] bg-primary px-6 py-12 text-center text-on-primary sm:px-12">
-          <motion.div className="absolute -left-10 -top-10 h-48 w-48 rounded-full bg-white/10 blur-2xl" animate={{ scale: [1, 1.2, 1] }} transition={{ duration: 8, repeat: Infinity }} />
-          <div className="relative mx-auto max-w-xl">
-            <h2 className="font-heading text-3xl font-semibold">{str(d.title)}</h2>
-            <p className="mb-6 mt-3 opacity-90">{str(d.text)}</p>
-            <NewsletterForm tone="primary" />
+    <section className="px-4 py-3 sm:px-6 sm:py-5">
+      <div className="relative mx-auto max-w-6xl overflow-hidden rounded-2xl bg-primary px-4 py-4 text-on-primary sm:rounded-3xl sm:px-8 sm:py-6">
+        <div className="relative grid items-center gap-3 md:grid-cols-[1.1fr_1fr] md:gap-8">
+          <div className="flex items-center gap-3">
+            <Mail className="h-8 w-8 shrink-0 opacity-90 sm:h-11 sm:w-11" strokeWidth={1.4} />
+            <div className="min-w-0">
+              <h2 className="font-heading text-[1.05rem] font-semibold leading-tight text-on-primary sm:text-2xl">{str(d.title)}</h2>
+              <p className="mt-0.5 text-[0.75rem] leading-snug opacity-90 sm:text-sm">{str(d.text)}</p>
+            </div>
           </div>
+          <NewsletterForm tone="primary" compact />
         </div>
-      </Reveal>
+      </div>
     </section>
   );
 }
@@ -226,16 +252,14 @@ function NewsletterBlock({ d }: { d: Data }) {
 function Reassurance({ d }: { d: Data }) {
   const items: Data[] = d.items ?? [];
   return (
-    <Wrap className="!py-8 sm:!py-12">
-      <div className="grid grid-cols-2 gap-4 lg:grid-cols-4">
+    <Wrap className="!py-3 sm:!py-6">
+      <div className="grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-4 sm:gap-y-0 sm:divide-x sm:divide-line">
         {items.map((it, i) => (
-          <Reveal key={i} delay={i * 0.06}>
-            <div className="flex flex-col items-center gap-2 text-center sm:flex-row sm:text-left">
-              <span className="grid h-12 w-12 shrink-0 place-items-center rounded-full bg-soft text-primary">
-                <IconByName name={it.icon} className="h-5 w-5" />
-              </span>
-              <span className="text-sm font-medium">{str(it.label)}</span>
-            </div>
+          <Reveal key={i} instant className="flex items-center gap-2 sm:justify-center sm:px-3">
+            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-soft text-primary sm:h-11 sm:w-11">
+              <IconByName name={it.icon} className="h-4 w-4 sm:h-5 sm:w-5" />
+            </span>
+            <span className="text-[0.75rem] font-medium leading-tight sm:text-sm">{str(it.label)}</span>
           </Reveal>
         ))}
       </div>
@@ -311,7 +335,7 @@ function Testimonials({ d }: { d: Data }) {
         <SectionTitle title={str(d.title)} />
         <div className="-mx-4 flex snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-4 scrollbar-none sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 lg:grid-cols-3">
           {items.map((it, i) => (
-            <Reveal key={it.id ?? i} delay={Math.min(i, 5) * 0.06} className="w-[82%] shrink-0 snap-start sm:w-auto">
+            <Reveal key={it.id ?? i} instant className="w-[82%] shrink-0 snap-start sm:w-auto">
               <figure className="card relative flex h-full flex-col p-6">
                 <Quote className="absolute right-5 top-5 h-8 w-8 text-primary/15" />
                 {typeof it.rating === 'number' && <Stars value={it.rating} />}
@@ -353,47 +377,69 @@ function ContactBlock({ d }: { d: Data }) {
   );
 }
 
+/**
+ * Ordre d'affichage de l'accueil (indépendant de l'ordre d'enregistrement) :
+ *  - mobile : héro, produits + rendez-vous, bandeau Hydrater/Nourrir/Sublimer, prestations, rituel, newsletter, réassurance
+ *  - ordinateur : comme la maquette (héro, bandeau, produits, prestations, rituel, newsletter, réassurance)
+ */
+const HOME_ORDER: Record<string, string> = {
+  hero: 'order-[10]',
+  collection: 'order-[20] lg:order-[30]',
+  benefits: 'order-[40] lg:order-[20]',
+  services: 'order-[50] lg:order-[40]',
+  ritual: 'order-[60] lg:order-[50]',
+  newsletter: 'order-[70] lg:order-[60]',
+  reassurance: 'order-[80] lg:order-[70]',
+};
+
 /** Affiche une liste de blocs de page, dans l'ordre défini dans l'administration. */
-export function BlockRenderer({ blocks }: { blocks: PageBlock[] }) {
+export function BlockRenderer({ blocks, home = false }: { blocks: PageBlock[]; home?: boolean }) {
+  const showcase: ProductCard[] = ((blocks.find((b) => b.type === 'collection')?.data as Data | undefined)?.products as ProductCard[] | undefined) ?? [];
+  const nodes = blocks.map((b) => {
+    const d = b.data ?? {};
+    switch (b.type) {
+      case 'hero':
+        return <Hero key={b.id} d={d} products={showcase} />;
+      case 'benefits':
+        return <Benefits key={b.id} d={d} />;
+      case 'collection':
+        return <Collection key={b.id} d={d} />;
+      case 'ritual':
+        return <Ritual key={b.id} d={d} />;
+      case 'services':
+        return <Services key={b.id} d={d} />;
+      case 'newsletter':
+        return <NewsletterBlock key={b.id} d={d} />;
+      case 'reassurance':
+        return <Reassurance key={b.id} d={d} />;
+      case 'richText':
+        return <RichText key={b.id} d={d} />;
+      case 'image':
+        return <ImageBlock key={b.id} d={d} />;
+      case 'gallery':
+        return <GalleryBlock key={b.id} d={d} />;
+      case 'faq':
+        return <FaqBlock key={b.id} d={d} />;
+      case 'testimonials':
+        return <Testimonials key={b.id} d={d} />;
+      case 'videos':
+        return <VideosBlock key={b.id} d={d} />;
+      case 'cta':
+        return <CtaBlock key={b.id} d={d} />;
+      case 'contact':
+        return <ContactBlock key={b.id} d={d} />;
+      default:
+        return null;
+    }
+  });
+  if (!home) return <>{nodes}</>;
   return (
-    <>
-      {blocks.map((b) => {
-        const d = b.data ?? {};
-        switch (b.type) {
-          case 'hero':
-            return <Hero key={b.id} d={d} />;
-          case 'benefits':
-            return <Benefits key={b.id} d={d} />;
-          case 'collection':
-            return <Collection key={b.id} d={d} />;
-          case 'ritual':
-            return <Ritual key={b.id} d={d} />;
-          case 'services':
-            return <Services key={b.id} d={d} />;
-          case 'newsletter':
-            return <NewsletterBlock key={b.id} d={d} />;
-          case 'reassurance':
-            return <Reassurance key={b.id} d={d} />;
-          case 'richText':
-            return <RichText key={b.id} d={d} />;
-          case 'image':
-            return <ImageBlock key={b.id} d={d} />;
-          case 'gallery':
-            return <GalleryBlock key={b.id} d={d} />;
-          case 'faq':
-            return <FaqBlock key={b.id} d={d} />;
-          case 'testimonials':
-            return <Testimonials key={b.id} d={d} />;
-          case 'videos':
-            return <VideosBlock key={b.id} d={d} />;
-          case 'cta':
-            return <CtaBlock key={b.id} d={d} />;
-          case 'contact':
-            return <ContactBlock key={b.id} d={d} />;
-          default:
-            return null;
-        }
-      })}
-    </>
+    <div className="flex flex-col">
+      {blocks.map((b, i) => (
+        <div key={b.id} className={HOME_ORDER[b.type] ?? 'order-[90]'}>
+          {nodes[i]}
+        </div>
+      ))}
+    </div>
   );
 }

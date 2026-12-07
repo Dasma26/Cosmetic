@@ -43,10 +43,10 @@ export function Reveal({ children, delay = 0, className, instant = false }: { ch
 
 export function SectionTitle({ eyebrow, title, text, align = 'center', className }: { eyebrow?: string; title: ReactNode; text?: ReactNode; align?: 'center' | 'left'; className?: string }) {
   return (
-    <Reveal className={cx('mb-10 max-w-2xl', align === 'center' && 'mx-auto text-center', className)}>
-      {eyebrow && <p className="mb-2 text-xs font-semibold uppercase tracking-[0.25em] text-primary">{eyebrow}</p>}
-      <h2 className="font-heading text-3xl font-semibold leading-tight sm:text-4xl">{title}</h2>
-      {text && <p className="mt-3 text-muted">{text}</p>}
+    <Reveal className={cx('mb-3 max-w-2xl sm:mb-6', align === 'center' && 'mx-auto text-center', className)}>
+      {eyebrow && <p className="mb-1 text-[0.65rem] font-semibold uppercase tracking-[0.25em] text-primary sm:mb-2 sm:text-xs">{eyebrow}</p>}
+      <h2 className="font-heading text-[1.35rem] font-semibold leading-tight sm:text-3xl">{title}</h2>
+      {text && <p className="mt-1.5 text-sm text-muted sm:mt-3 sm:text-base">{text}</p>}
     </Reveal>
   );
 }
@@ -238,20 +238,22 @@ export function GalleryGrid({ items }: { items: GalleryEntry[] }) {
 
 export function ServiceCard({ service: s, index = 0 }: { service: PublicService; index?: number }) {
   const { t, L, money } = useI18n();
+  const h = Math.floor(s.durationMinutes / 60);
+  const duration = h > 0 ? `${h} h${s.durationMinutes % 60 ? String(s.durationMinutes % 60).padStart(2, '0') : ''}` : `${s.durationMinutes} min`;
   return (
-    <motion.article initial={{ opacity: 0, y: 24 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true }} transition={{ delay: Math.min(index, 5) * 0.07 }} whileTap={{ scale: 0.985 }} className="card card-hover group flex flex-col overflow-hidden">
+    <motion.article initial={{ opacity: 0, y: 18 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '-20px' }} transition={{ delay: Math.min(index, 5) * 0.06 }} whileTap={{ scale: 0.985 }} className="card card-hover group flex flex-col overflow-hidden">
       <Link href={`/rendez-vous?service=${s.slug}`} className="flex flex-1 flex-col">
-        <div className="relative aspect-[16/10] overflow-hidden bg-soft">
-          {s.images[0] ? <Picture image={s.images[0]} alt={L(s.name)} fit="contain" className="absolute inset-0 transition duration-700 group-hover:scale-[1.03]" sizes="(min-width:1024px) 33vw, 100vw" /> : <div className="absolute inset-0 grid place-items-center text-primary/40"><Sparkles className="h-12 w-12" /></div>}
+        <div className="relative aspect-[16/9] overflow-hidden bg-soft sm:aspect-[16/10]">
+          {s.images[0] ? <Picture image={s.images[0]} alt={L(s.name)} fit="contain" className="absolute inset-0 transition duration-700 group-hover:scale-[1.03]" sizes="(min-width:1024px) 33vw, 50vw" /> : <div className="absolute inset-0 grid place-items-center text-primary/40"><Sparkles className="h-10 w-10" /></div>}
         </div>
-        <div className="flex flex-1 flex-col gap-2 p-5">
-          <h3 className="font-heading text-lg font-semibold leading-snug">{L(s.name)}</h3>
-          {s.description && <p className="line-clamp-2 text-sm text-muted">{L(s.description)}</p>}
-          <PaymentModeBadge mode={s.paymentMode} amount={money(s.depositCents)} className="self-start" />
-          <div className="mt-auto flex items-center justify-between pt-3 text-sm">
-            <span className="inline-flex items-center gap-1.5 text-muted">
-              <Clock className="h-4 w-4" />
-              {Math.floor(s.durationMinutes / 60) > 0 ? `${Math.floor(s.durationMinutes / 60)} h${s.durationMinutes % 60 ? String(s.durationMinutes % 60).padStart(2, '0') : ''}` : `${s.durationMinutes} min`}
+        <div className="flex flex-1 flex-col gap-1 p-2.5 sm:gap-2 sm:p-4">
+          <h3 className="line-clamp-2 font-heading text-[0.85rem] font-semibold leading-snug sm:text-lg">{L(s.name)}</h3>
+          {s.description && <p className="hidden line-clamp-2 text-sm text-muted sm:block">{L(s.description)}</p>}
+          <PaymentModeBadge mode={s.paymentMode} amount={money(s.depositCents)} className="self-start !px-1.5 !py-0 text-[0.62rem] sm:text-xs" />
+          <div className="mt-auto flex items-center justify-between gap-1 pt-1 text-[0.72rem] sm:pt-3 sm:text-sm">
+            <span className="inline-flex items-center gap-1 text-muted">
+              <Clock className="h-3.5 w-3.5 sm:h-4 sm:w-4" />
+              {duration}
             </span>
             <span className="font-semibold text-primary">
               {s.priceFrom ? `${t('dès', 'from')} ` : ''}{money(s.priceCents)}

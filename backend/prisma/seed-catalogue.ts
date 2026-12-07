@@ -196,27 +196,23 @@ async function main() {
     if (cat && cat._count.products === 0) await prisma.category.delete({ where: { id: cat.id } });
   }
 
-  // Page d'accueil : les 3 cartes Hydrater / Nourrir / Sublimer reçoivent leur photo d'ambiance
-  // (fichiers du site : web/public/brand/benefits). Une photo déjà envoyée depuis l'administration
-  // (imageUrl hors /brand/benefits) n'est jamais écrasée.
-  const BENEFIT_PHOTOS = [
-    { url: '/brand/benefits/hydrater.jpg', focalY: 0.5 },
-    { url: '/brand/benefits/nourrir.jpg', focalY: 0.6 },
-    { url: '/brand/benefits/sublimer.jpg', focalY: 0.42 },
-  ];
+  // Bandeau Hydrater / Nourrir / Sublimer : design compact (pastille icône), sans photo.
+  // On retire les photos assignées par une version précédente du script.
   const home = await prisma.page.findFirst({ where: { tenantId, type: 'HOME' } });
   if (home && Array.isArray(home.blocks)) {
     let touched = false;
     const blocks = (home.blocks as unknown as { type: string; data?: { items?: Record<string, unknown>[] } }[]).map((b) => {
       if (b.type !== 'benefits' || !Array.isArray(b.data?.items)) return b;
-      const items = b.data!.items!.map((it, i) => {
-        const photo = BENEFIT_PHOTOS[i];
-        const custom = typeof it.imageUrl === 'string' && it.imageUrl && !it.imageUrl.startsWith('/brand/benefits/');
-        if (!photo || custom) return it;
-        touched = true;
-        const { mediaId: _old, ...rest } = it;
-        void _old;
-        return { ...rest, imageUrl: photo.url, focalY: photo.focalY };
+      const items = b.data!.items!.map((it) => {
+        if (typeof it.imageUrl === 'string' && it.imageUrl.startsWith('/brand/benefits/')) {
+          touched = true;
+          const { imageUrl: _i, focalY: _f, mediaId: _m, ...rest } = it;
+          void _i;
+          void _f;
+          void _m;
+          return rest;
+        }
+        return it;
       });
       return { ...b, data: { ...b.data, items } };
     });

@@ -141,7 +141,7 @@ function AnnouncementBar() {
       <AnimatePresence>
         {banner && !hidden && (
           <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden bg-primary text-on-primary">
-            <div className="relative mx-auto flex max-w-7xl items-center justify-center px-10 py-2 text-center text-[0.82rem] tracking-wide">
+            <div className="relative mx-auto flex max-w-7xl items-center justify-center px-10 py-1.5 text-center text-[0.75rem] sm:py-2 sm:text-[0.82rem] tracking-wide">
               {banner.link ? (
                 <Link href={banner.link} className="hover:underline">
                   {banner.text}
@@ -233,65 +233,69 @@ function Footer() {
   const address = shop?.address && shop.address.line1 ? [shop.address.line1, `${shop.address.postalCode ?? ''} ${shop.address.city ?? ''}`.trim()].filter(Boolean).join(', ') : null;
 
   return (
-    <footer className="mt-24 border-t border-line bg-surface">
-      <div className="mx-auto grid max-w-7xl gap-10 px-4 py-14 sm:px-6 md:grid-cols-2 lg:grid-cols-[1.3fr_1fr_1fr_1.4fr]">
-        <div>
+    <footer className="mt-6 border-t border-line bg-surface sm:mt-10">
+      <div className="mx-auto grid max-w-7xl gap-x-6 gap-y-5 px-4 py-6 sm:px-6 sm:py-8 md:grid-cols-[1.2fr_0.8fr_1fr_1.3fr] lg:gap-x-10">
+        <div className="flex flex-wrap items-center gap-x-4 gap-y-2 md:block">
           <Logo large />
-          <p className="mt-4 max-w-xs text-sm leading-relaxed text-muted">{t("L'expertise du soin capillaire au service de vos cheveux.", 'Hair care expertise, devoted to your hair.')}</p>
-          <SocialLinks className="mt-5" />
-          <InstallButton className="mt-5 inline-flex items-center gap-2 rounded-full border border-line px-4 py-2 text-sm text-muted transition hover:border-primary hover:text-primary" />
+          <p className="max-w-xs text-xs leading-snug text-muted sm:text-sm md:mt-3">{t("L'expertise du soin capillaire au service de vos cheveux.", 'Hair care expertise, devoted to your hair.')}</p>
+          <div className="flex w-full flex-wrap items-center gap-3 md:mt-3">
+            <SocialLinks />
+            <InstallButton className="inline-flex items-center gap-2 rounded-full border border-line px-3 py-1.5 text-xs text-muted transition hover:border-primary hover:text-primary" />
+          </div>
+        </div>
+        <div className="grid grid-cols-2 gap-x-4 gap-y-5 md:contents">
+          <div>
+            <h3 className="mb-2 font-heading text-sm font-semibold sm:text-base">{t('Explorer', 'Explore')}</h3>
+            <ul className="space-y-1.5 text-[0.8rem] sm:text-sm">
+              {links.map((l) => (
+                <li key={l.href}>
+                  <Link href={l.href} className="text-muted transition hover:text-primary">
+                    {l.label}
+                  </Link>
+                </li>
+              ))}
+            </ul>
+          </div>
+          <div>
+            <h3 className="mb-2 font-heading text-sm font-semibold sm:text-base">{t('Nous joindre', 'Get in touch')}</h3>
+            <ul className="space-y-1.5 text-[0.8rem] text-muted sm:text-sm">
+              {shop?.email && (
+                <li className="flex items-start gap-2">
+                  <Mail className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary sm:h-4 sm:w-4" />
+                  <a href={`mailto:${shop.email}`} className="break-all hover:text-primary">
+                    {shop.email}
+                  </a>
+                </li>
+              )}
+              {shop?.phone && (
+                <li className="flex items-start gap-2">
+                  <Phone className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary sm:h-4 sm:w-4" />
+                  <a href={`tel:${shop.phone.replace(/\s/g, '')}`} className="hover:text-primary">
+                    {shop.phone}
+                  </a>
+                </li>
+              )}
+              {address && (
+                <li className="flex items-start gap-2">
+                  <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary sm:h-4 sm:w-4" />
+                  <span>{address}</span>
+                </li>
+              )}
+            </ul>
+          </div>
         </div>
         <div>
-          <h3 className="mb-4 font-heading text-base font-semibold">{t('Explorer', 'Explore')}</h3>
-          <ul className="space-y-2.5 text-sm">
-            {links.map((l) => (
-              <li key={l.href}>
-                <Link href={l.href} className="text-muted transition hover:text-primary">
-                  {l.label}
-                </Link>
-              </li>
-            ))}
-          </ul>
-        </div>
-        <div>
-          <h3 className="mb-4 font-heading text-base font-semibold">{t('Nous joindre', 'Get in touch')}</h3>
-          <ul className="space-y-3 text-sm text-muted">
-            {shop?.email && (
-              <li className="flex items-start gap-2.5">
-                <Mail className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-                <a href={`mailto:${shop.email}`} className="break-all hover:text-primary">
-                  {shop.email}
-                </a>
-              </li>
-            )}
-            {shop?.phone && (
-              <li className="flex items-start gap-2.5">
-                <Phone className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-                <a href={`tel:${shop.phone.replace(/\s/g, '')}`} className="hover:text-primary">
-                  {shop.phone}
-                </a>
-              </li>
-            )}
-            {address && (
-              <li className="flex items-start gap-2.5">
-                <MapPin className="mt-0.5 h-4 w-4 shrink-0 text-primary" />
-                <span>{address}</span>
-              </li>
-            )}
-          </ul>
-        </div>
-        <div>
-          <h3 className="mb-2 font-heading text-base font-semibold">{t('Restez dans la boucle', 'Stay in the loop')}</h3>
-          <p className="mb-4 text-sm text-muted">{t('Conseils beauté, nouveautés et offres exclusives.', 'Beauty tips, new arrivals and exclusive offers.')}</p>
-          <NewsletterForm />
+          <h3 className="mb-1 font-heading text-sm font-semibold sm:text-base">{t('Restez dans la boucle', 'Stay in the loop')}</h3>
+          <p className="mb-2 text-xs text-muted sm:text-sm">{t('Conseils beauté, nouveautés et offres exclusives.', 'Beauty tips, new arrivals and exclusive offers.')}</p>
+          <NewsletterForm compact />
         </div>
       </div>
       <div className="border-t border-line">
-        <div className="mx-auto flex max-w-7xl flex-col gap-3 px-4 py-5 text-xs text-muted sm:px-6 md:flex-row md:items-center md:justify-between">
+        <div className="mx-auto flex max-w-7xl flex-col gap-1.5 px-4 py-3 text-[0.7rem] text-muted sm:flex-row sm:items-center sm:justify-between sm:px-6 sm:text-xs">
           <p>
             © {new Date().getFullYear()} {shop?.name ?? 'Les Soins Dasma'}. {t('Tous droits réservés.', 'All rights reserved.')}
           </p>
-          <ul className="flex flex-wrap gap-x-5 gap-y-1.5">
+          <ul className="flex flex-wrap gap-x-4 gap-y-1">
             {legal.map((l) => (
               <li key={l.href}>
                 <Link href={l.href} className="hover:text-primary">

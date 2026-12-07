@@ -13,8 +13,9 @@
   --c-canvas: #ffffff;
   --c-surface: #fbf5f3;
   --c-soft: #f7eae6;
-  --c-ink: #2b1e1f;
-  --c-muted: #6f5b5c;
+  --c-ink: #432b2d;
+  --c-muted: #7a5a5c;
+  --c-heading: #5e3a3c;
   --c-primary: #905c5d;
   --c-primary-hover: #7a4a4b;
   --c-on-primary: #ffffff;
@@ -36,6 +37,7 @@
   --c-soft: #2a2022;
   --c-ink: #f3e9e7;
   --c-muted: #bfa9aa;
+  --c-heading: #f3e9e7;
   --c-primary: #c48f90;
   --c-primary-hover: #d4a5a6;
   --c-on-primary: #151112;
@@ -95,6 +97,11 @@ body {
 h1, h2, h3, .font-heading {
   font-family: var(--font-heading);
   letter-spacing: -0.01em;
+}
+
+/* Titres dans le code couleur de la marque (les classes text-* de Tailwind restent prioritaires) */
+@layer base {
+  h1, h2, h3, h4 { color: var(--c-heading); }
 }
 
 ::selection {

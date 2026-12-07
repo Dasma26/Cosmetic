@@ -25,7 +25,8 @@ export function Stars({ value, size = 'h-3.5 w-3.5' }: { value: number; size?: s
 
 /** Carte produit animée : double image au survol, favoris, ajout rapide */
 /** `instant` : carrousel horizontal — les cartes à moitié hors écran doivent être visibles tout de suite (sinon la 3e reste invisible) */
-export function ProductCardView({ product: p, index = 0, instant = false }: { product: Card; index?: number; instant?: boolean }) {
+/** `compact` : version resserrée (accueil) — image plus basse, textes plus petits, pour voir 4 produits à la fois sur mobile */
+export function ProductCardView({ product: p, index = 0, instant = false, compact = false }: { product: Card; index?: number; instant?: boolean; compact?: boolean }) {
   const { t, L, money } = useI18n();
   const toast = useToast();
   const cart = useCart();
@@ -57,7 +58,7 @@ export function ProductCardView({ product: p, index = 0, instant = false }: { pr
       whileTap={{ scale: 0.985 }}
       className="card card-hover group relative flex flex-col overflow-hidden"
     >
-      <Link href={href} className="relative block aspect-[4/5] overflow-hidden bg-soft" aria-label={L(p.name)}>
+      <Link href={href} className={cx('relative block overflow-hidden bg-soft', compact ? 'aspect-square sm:aspect-[4/5]' : 'aspect-[4/5]')} aria-label={L(p.name)}>
         <Picture image={p.image} alt={L(p.name)} fit="contain" className="absolute inset-0 transition duration-700 group-hover:scale-[1.04]" sizes="(min-width:1024px) 25vw, 50vw" />
         {p.hoverImage && <Picture image={p.hoverImage} alt="" fit="contain" className="absolute inset-0 opacity-0 transition duration-500 group-hover:opacity-100" sizes="(min-width:1024px) 25vw, 50vw" />}
         <div className="absolute left-2 top-2 flex max-w-[60%] flex-col items-start gap-1 sm:left-3 sm:top-3">
@@ -81,25 +82,25 @@ export function ProductCardView({ product: p, index = 0, instant = false }: { pr
         </motion.span>
       </button>
 
-      <div className="flex flex-1 flex-col gap-1 p-3 sm:gap-1.5 sm:p-4">
-        {p.reviewCount > 0 && (
+      <div className={cx('flex flex-1 flex-col gap-1 p-3 sm:gap-1.5 sm:p-4', compact && '!gap-0.5 !p-2 sm:!p-3')}>
+        {p.reviewCount > 0 && !compact && (
           <div className="flex items-center gap-1.5 text-xs text-muted">
             <Stars value={p.averageRating} />
             <span>({p.reviewCount})</span>
           </div>
         )}
-        <Link href={href} className="line-clamp-3 font-heading text-[0.88rem] font-semibold leading-snug sm:text-[0.95rem] transition-colors hover:text-primary sm:text-[1.02rem]">
+        <Link href={href} className={cx('font-heading font-semibold leading-snug transition-colors hover:text-primary', compact ? 'line-clamp-2 text-[0.78rem] sm:text-[0.9rem]' : 'line-clamp-3 text-[0.88rem] sm:text-[1.02rem]')}>
           {L(p.name)}
         </Link>
-        {p.subtitle && <p className="line-clamp-1 text-sm text-muted">{L(p.subtitle)}</p>}
-        <div className="mt-auto flex items-end justify-between gap-1.5 pt-2">
-          <p className="text-[0.95rem] font-semibold sm:text-base">
+        {p.subtitle && !compact && <p className="line-clamp-1 text-sm text-muted">{L(p.subtitle)}</p>}
+        <div className={cx('mt-auto flex items-end justify-between gap-1.5 pt-2', compact && '!pt-1')}>
+          <p className={cx('font-semibold', compact ? 'text-[0.8rem] sm:text-base' : 'text-[0.95rem] sm:text-base')}>
             {p.priceFrom && <span className="mr-1 text-xs font-normal text-muted">{t('dès', 'from')}</span>}
             {money(p.priceCents)}
             {p.compareAtCents && p.compareAtCents > p.priceCents && <span className="ml-1.5 block text-xs font-normal text-muted line-through sm:inline sm:text-sm">{money(p.compareAtCents)}</span>}
           </p>
           {canQuickAdd ? (
-            <button type="button" onClick={quickAdd} disabled={adding} aria-label={t('Ajouter au panier', 'Add to cart')} className="btn btn-primary btn-icon shrink-0 !p-2 sm:!p-2.5">
+            <button type="button" onClick={quickAdd} disabled={adding} aria-label={t('Ajouter au panier', 'Add to cart')} className={cx('btn btn-primary btn-icon shrink-0 !p-2 sm:!p-2.5', compact && '!p-1.5')}>
               <Plus className={cx('h-4 w-4 transition-transform', adding && 'rotate-90')} />
             </button>
           ) : (
