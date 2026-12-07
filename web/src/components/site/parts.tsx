@@ -32,9 +32,10 @@ export const IconByName = ({ name, className }: { name?: string; className?: str
 };
 
 /** Apparition douce au défilement */
-export function Reveal({ children, delay = 0, className }: { children: ReactNode; delay?: number; className?: string }) {
+/** `instant` : dans un carrousel horizontal, une carte à moitié hors écran ne doit pas attendre d'être « vue » */
+export function Reveal({ children, delay = 0, className, instant = false }: { children: ReactNode; delay?: number; className?: string; instant?: boolean }) {
   return (
-    <motion.div initial={{ opacity: 0, y: 28 }} whileInView={{ opacity: 1, y: 0 }} viewport={{ once: true, margin: '-60px' }} transition={{ duration: 0.55, delay, ease: [0.22, 1, 0.36, 1] }} className={className}>
+    <motion.div initial={instant ? false : { opacity: 0, y: 28 }} whileInView={instant ? undefined : { opacity: 1, y: 0 }} viewport={{ once: true, margin: '-60px' }} transition={{ duration: 0.55, delay, ease: [0.22, 1, 0.36, 1] }} className={className}>
       {children}
     </motion.div>
   );

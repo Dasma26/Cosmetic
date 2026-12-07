@@ -24,7 +24,8 @@ export function Stars({ value, size = 'h-3.5 w-3.5' }: { value: number; size?: s
 }
 
 /** Carte produit animée : double image au survol, favoris, ajout rapide */
-export function ProductCardView({ product: p, index = 0 }: { product: Card; index?: number }) {
+/** `instant` : carrousel horizontal — les cartes à moitié hors écran doivent être visibles tout de suite (sinon la 3e reste invisible) */
+export function ProductCardView({ product: p, index = 0, instant = false }: { product: Card; index?: number; instant?: boolean }) {
   const { t, L, money } = useI18n();
   const toast = useToast();
   const cart = useCart();
@@ -49,8 +50,8 @@ export function ProductCardView({ product: p, index = 0 }: { product: Card; inde
 
   return (
     <motion.article
-      initial={{ opacity: 0, y: 24 }}
-      whileInView={{ opacity: 1, y: 0 }}
+      initial={instant ? false : { opacity: 0, y: 24 }}
+      whileInView={instant ? undefined : { opacity: 1, y: 0 }}
       viewport={{ once: true, margin: '-40px' }}
       transition={{ duration: 0.45, delay: Math.min(index, 6) * 0.06 }}
       whileTap={{ scale: 0.985 }}
