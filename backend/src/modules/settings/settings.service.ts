@@ -80,10 +80,12 @@ export class SettingsService {
     const settings = await this.tenants.getSettings(tenantId);
     const mail = this.config.get<string>('MAIL_PROVIDER') ?? 'log';
     const storage = this.config.get<string>('STORAGE_DRIVER') ?? 'local';
+    // Prêt = un vrai fournisseur, sa clé (Resend) et un expéditeur qui n'est pas l'adresse d'exemple
+    const mailReady = mail !== 'log' && (mail !== 'resend' || !!this.config.get('RESEND_API_KEY')) && !/example\.com/i.test(this.config.get<string>('MAIL_FROM') ?? '');
     const shopAddress = (settings.shop.address ?? {}) as Record<string, string>;
     return {
       payments: { ok: this.stripe.enabled, webhook: !!this.config.get('STRIPE_WEBHOOK_SECRET'), connect: !!tenant.stripeAccountId },
-      email: { ok: mail !== 'log', provider: mail },
+      email: { ok: mailReady, provider: mail },
       push: { ok: this.push.enabled },
       storage: { ok: true, driver: storage },
       photoCutout: { ok: !!this.config.get('REMOVE_BG_API_KEY') },
@@ -93,7 +95,7 @@ export class SettingsService {
         { key: 'legal', done: !!(settings.shop.siret && shopAddress.line1) },
         { key: 'adminEmails', done: !!settings.notifications.adminEmails?.length },
         { key: 'payments', done: this.stripe.enabled },
-        { key: 'email', done: mail !== 'log' },
+        { key: 'email', done: mailReady },
         { key: 'push', done: this.push.enabled },
       ],
     };

@@ -24,6 +24,7 @@ const SCHEDULES: { name: string; every: number }[] = [
   { name: 'appointment-reminders', every: 5 * MINUTE },
   { name: 'abandoned-carts', every: 30 * MINUTE },
   { name: 'campaigns', every: 2 * MINUTE },
+  { name: 'review-requests', every: 60 * MINUTE },
   { name: 'cleanup', every: 24 * 60 * MINUTE },
 ];
 
@@ -75,6 +76,8 @@ export class MaintenanceProcessor extends WorkerHost implements OnModuleInit {
         return this.abandonedCarts();
       case 'campaigns':
         return this.campaigns.dispatch();
+      case 'review-requests':
+        return this.reviewRequests();
       case 'cleanup':
         return this.cleanup();
       default:
@@ -114,6 +117,52 @@ export class MaintenanceProcessor extends WorkerHost implements OnModuleInit {
       }
     }
     if (sent) this.logger.log(`${sent} relance(s) de panier envoyée(s)`);
+    return sent;
+  }
+
+  /**
+   * Demande d'avis unique, quelques jours après la livraison (7 par défaut, réglable ou désactivable) :
+   * uniquement pour les clientes avec un compte, et seulement pour les produits qu'elles n'ont pas encore notés.
+   */
+  private async reviewRequests() {
+    const tenants = await this.prisma.tenant.findMany({ where: { status: 'ACTIVE' } });
+    let sent = 0;
+    for (const tenant of tenants) {
+      if (!this.tenants.isModuleEnabled(tenant, 'shop')) continue;
+      const cfg = (await this.tenants.getSettings(tenant.id)).checkout as Record<string, any>;
+      if (cfg.reviewRequestEnabled === false) continue;
+      const days = Number(cfg.reviewRequestDays) > 0 ? Number(cfg.reviewRequestDays) : 7;
+      const day = 86_400_000;
+      const orders = await this.prisma.order.findMany({
+        where: { tenantId: tenant.id, status: 'DELIVERED', userId: { not: null }, deliveredAt: { lt: new Date(Date.now() - days * day), gt: new Date(Date.now() - (days + 3) * day) } },
+        include: { items: true },
+        take: 100,
+      });
+      for (const order of orders) {
+        if (!order.userId || !order.deliveredAt || order.email.endsWith('@deleted.invalid')) continue;
+        const already = await this.prisma.emailLog.count({ where: { tenantId: tenant.id, to: order.email, templateKey: 'review.request', createdAt: { gt: order.deliveredAt } } });
+        if (already) continue;
+        const productIds = [...new Set(order.items.map((i) => i.productId).filter((x): x is string => !!x))];
+        const reviewed = new Set((await this.prisma.review.findMany({ where: { userId: order.userId, productId: { in: productIds } }, select: { productId: true } })).map((r) => r.productId));
+        const todo = order.items.filter((i) => i.productId && !reviewed.has(i.productId)).slice(0, 3);
+        if (!todo.length) continue;
+        const shipping = order.shippingAddress as Record<string, string>;
+        await this.notifications.notify(
+          tenant.id,
+          'review.request',
+          { userId: order.userId, email: order.email, locale: order.locale, name: shipping.firstName },
+          {
+            customer: { firstName: shipping.firstName },
+            order: { number: order.number },
+            orderUrl: await this.tenants.webUrl(tenant.id, this.orders.orderUrlPath(order)),
+            products: todo.map((i) => ({ name: i.name })),
+          },
+          { category: 'marketing', url: this.orders.orderUrlPath(order) },
+        );
+        sent++;
+      }
+    }
+    if (sent) this.logger.log(`${sent} demande(s) d'avis envoyée(s)`);
     return sent;
   }
 

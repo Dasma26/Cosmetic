@@ -23,6 +23,7 @@ export class MailService {
   private transporter?: nodemailer.Transporter;
 
   constructor(private readonly config: ConfigService) {
+    this.checkConfig();
     if (this.provider === 'smtp') {
       this.transporter = nodemailer.createTransport({
         host: this.config.get('SMTP_HOST'),
@@ -31,6 +32,16 @@ export class MailService {
         auth: this.config.get('SMTP_USER') ? { user: this.config.get('SMTP_USER'), pass: this.config.get('SMTP_PASS') } : undefined,
       });
     }
+  }
+
+  /** Signale au démarrage une configuration qui empêcherait les e-mails de partir */
+  private checkConfig() {
+    if (this.provider === 'log') {
+      this.logger.warn('MAIL_PROVIDER=log : les e-mails sont seulement simulés (renseignez MAIL_PROVIDER=resend et RESEND_API_KEY)');
+      return;
+    }
+    if (this.provider === 'resend' && !this.config.get('RESEND_API_KEY')) this.logger.error('MAIL_PROVIDER=resend mais RESEND_API_KEY est vide : aucun e-mail ne partira');
+    if (/example\.com/i.test(this.config.get<string>('MAIL_FROM', ''))) this.logger.error('MAIL_FROM utilise encore example.com : utilisez une adresse de votre domaine vérifié (ex. Les Soins Dasma <no-reply@lessoinsdasma.fr>)');
   }
 
   private get provider() {

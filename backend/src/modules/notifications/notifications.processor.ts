@@ -8,7 +8,8 @@ import type { EmailJob, PushJob } from './notifications.service';
 import { PushService } from './push.service';
 
 /** Exécute les envois en arrière-plan, avec nouvelles tentatives automatiques. */
-@Processor(QUEUE_NOTIFICATIONS, { concurrency: 5 })
+// Resend limite à 2 requêtes par seconde : on reste en dessous, les envois en trop attendent leur tour
+@Processor(QUEUE_NOTIFICATIONS, { concurrency: 5, limiter: { max: 2, duration: 1000 } })
 export class NotificationsProcessor extends WorkerHost {
   private readonly logger = new Logger(NotificationsProcessor.name);
 

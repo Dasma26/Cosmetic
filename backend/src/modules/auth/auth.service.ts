@@ -256,6 +256,11 @@ export class AuthService {
       data: { passwordHash: await argon2.hash(password, { type: argon2.argon2id }), emailVerifiedAt: new Date() },
     });
     await this.logoutAll(record.userId);
+    // Alerte de sécurité : prévient la propriétaire du compte que son mot de passe vient de changer
+    const owner = await this.prisma.user.findUnique({ where: { id: record.userId } });
+    if (owner?.tenantId) {
+      await this.notifications.notify(owner.tenantId, 'auth.password_changed', this.recipient(owner), { customer: owner }, { category: 'account', push: false });
+    }
     return { reset: true };
   }
 

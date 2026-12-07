@@ -51,6 +51,22 @@ export const DEFAULT_EMAIL_TEMPLATES: DefaultTemplate[] = [
     },
   },
   {
+    key: 'auth.password_changed',
+    subject: { fr: 'Votre mot de passe a été modifié', en: 'Your password was changed' },
+    html: {
+      fr: `<h1>Mot de passe modifié</h1><p>Bonjour {{customer.firstName}}, le mot de passe de votre compte vient d'être modifié.</p><p>Si ce n'est pas vous, <a href="{{webUrl}}/mot-de-passe-oublie">réinitialisez-le immédiatement</a> et répondez à cet e-mail.</p>`,
+      en: `<h1>Password changed</h1><p>Hello {{customer.firstName}}, the password of your account has just been changed.</p><p>If this wasn't you, <a href="{{webUrl}}/mot-de-passe-oublie">reset it right away</a> and reply to this email.</p>`,
+    },
+  },
+  {
+    key: 'review.request',
+    subject: { fr: 'Votre avis compte, {{customer.firstName}}', en: 'Your opinion matters, {{customer.firstName}}' },
+    html: {
+      fr: `<h1>Alors, ces soins ?</h1><p>Il y a quelques jours, vous receviez votre commande <strong>{{order.number}}</strong>. Votre avis aide d'autres clientes à choisir.</p>{{#each products}}<p style="margin:4px 0">• {{t name}}</p>{{/each}}{{#button orderUrl}}Donner mon avis{{/button}}`,
+      en: `<h1>So, how are your products?</h1><p>A few days ago you received your order <strong>{{order.number}}</strong>. Your review helps other customers choose.</p>{{#each products}}<p style="margin:4px 0">• {{t name}}</p>{{/each}}{{#button orderUrl}}Leave a review{{/button}}`,
+    },
+  },
+  {
     key: 'staff.invite',
     subject: { fr: 'Votre accès à l’espace de gestion {{shop.tradeName}}', en: 'Your access to the {{shop.tradeName}} dashboard' },
     html: {
