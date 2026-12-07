@@ -1,3 +1,4 @@
+import { compressFormImages } from './compress-image';
 import type { AuthPayload } from './types';
 
 /**
@@ -127,13 +128,27 @@ async function exec(method: string, path: string, opts: Options, retry: boolean)
   const isForm = !!opts.form;
   const base = isForm && UPLOAD_URL ? UPLOAD_URL : '/api';
   const headers = baseHeaders(!isForm);
-  const res = await fetch(`${base}${path}${qs(opts.query)}`, {
-    method,
-    headers,
-    credentials: 'include',
-    signal: opts.signal,
-    body: isForm ? opts.form : opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
-  });
+  const send = () =>
+    fetch(`${base}${path}${qs(opts.query)}`, {
+      method,
+      headers,
+      credentials: 'include',
+      signal: opts.signal,
+      body: isForm ? opts.form : opts.body !== undefined ? JSON.stringify(opts.body) : undefined,
+    });
+  // Serveur qui se réveille (hébergement gratuit) ou coupure réseau mobile : les lectures sont retentées quelques secondes
+  let res: Response | undefined;
+  const waits = method === 'GET' ? [1500, 3000, 6000] : [];
+  for (let attempt = 0; ; attempt++) {
+    try {
+      res = await send();
+      if (![502, 503, 504].includes(res.status) || attempt >= waits.length) break;
+    } catch (e) {
+      if (opts.signal?.aborted || attempt >= waits.length) throw e;
+    }
+    await new Promise((r) => setTimeout(r, waits[attempt]));
+  }
+  if (!res) throw new Error('Réponse indisponible');
   if (res.status === 401 && retry && !path.startsWith('/auth/login') && !path.startsWith('/auth/refresh')) {
     const session = await refreshSession();
     sessionListener?.(session);
@@ -169,7 +184,7 @@ export const api = {
   put: <T>(path: string, body?: unknown) => call<T>('PUT', path, { body: body ?? {} }),
   patch: <T>(path: string, body?: unknown) => call<T>('PATCH', path, { body: body ?? {} }),
   del: <T>(path: string, query?: Record<string, unknown>) => call<T>('DELETE', path, { query }),
-  upload: <T>(path: string, form: FormData) => call<T>('POST', path, { form }),
+  upload: async <T>(path: string, form: FormData) => call<T>('POST', path, { form: await compressFormImages(form) }),
 };
 
 /** Télécharge un fichier protégé (facture PDF, export…) avec le jeton d'accès. */

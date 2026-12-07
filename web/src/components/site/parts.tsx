@@ -9,6 +9,7 @@ import { cx } from '@/lib/format';
 import { useI18n } from '@/lib/i18n';
 import type { FaqItem, GalleryEntry, PublicService } from '@/lib/shop-types';
 import { Field, Input, Textarea } from '@/components/ui/form';
+import { PaymentModeBadge } from './payment-mode';
 import { Picture } from './picture';
 
 export const ICON_MAP: Record<string, LucideIcon> = {
@@ -245,6 +246,7 @@ export function ServiceCard({ service: s, index = 0 }: { service: PublicService;
         <div className="flex flex-1 flex-col gap-2 p-5">
           <h3 className="font-heading text-lg font-semibold leading-snug">{L(s.name)}</h3>
           {s.description && <p className="line-clamp-2 text-sm text-muted">{L(s.description)}</p>}
+          <PaymentModeBadge mode={s.paymentMode} amount={money(s.depositCents)} className="self-start" />
           <div className="mt-auto flex items-center justify-between pt-3 text-sm">
             <span className="inline-flex items-center gap-1.5 text-muted">
               <Clock className="h-4 w-4" />

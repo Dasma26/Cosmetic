@@ -15,11 +15,21 @@ export class StripeService {
   constructor(private readonly config: ConfigService) {
     const key = this.config.get<string>('STRIPE_SECRET_KEY');
     if (key) this.client = new Stripe(key, { maxNetworkRetries: 2 });
-    else this.logger.warn('STRIPE_SECRET_KEY absente : paiements en mode simulation (développement uniquement)');
+    else this.logger.warn('STRIPE_SECRET_KEY absente : paiements en mode simulation (développement, ou production avec PAYMENT_SIMULATION=true)');
   }
 
   get enabled() {
     return !!this.client;
+  }
+
+  /**
+   * Paiement « test » sans Stripe : toujours possible en développement ; en production uniquement si
+   * PAYMENT_SIMULATION=true (démonstration au client avant l'ouverture de Stripe). À retirer à la mise en vente.
+   */
+  get simulationAllowed() {
+    if (this.enabled) return false;
+    const flag = String(this.config.get('PAYMENT_SIMULATION') ?? '').toLowerCase() === 'true';
+    return flag || this.config.get('NODE_ENV') !== 'production';
   }
 
   get publishableKey() {

@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, UnauthorizedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, Logger, NotFoundException, ServiceUnavailableException, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma, Tenant } from '@prisma/client';
 import { DateTime } from 'luxon';
@@ -11,7 +11,7 @@ import { TenantsService } from '../tenants/tenants.service';
 import { AvailabilityService } from './availability.service';
 import type { AdminCancelAppointmentDto, AdminCreateAppointmentDto, AdminMoveDto, AgendaQuery, CreateAppointmentDto } from './booking.dto';
 import { buildIcs, googleCalendarUrl, icsToken } from './ics.util';
-import { ServicesService } from './services.service';
+import { paymentModeOf, ServicesService } from './services.service';
 
 const INCLUDE = { service: true } satisfies Prisma.AppointmentInclude;
 type AppointmentFull = Prisma.AppointmentGetPayload<{ include: typeof INCLUDE }>;
@@ -58,7 +58,12 @@ export class BookingService {
     const endAt = new Date(startAt.getTime() + dims.durationMinutes * 60_000);
     const blockedUntil = new Date(endAt.getTime() + dims.bufferMinutes * 60_000);
     const locale = dto.locale && tenant.locales.includes(dto.locale) ? dto.locale : profile.locale;
-    const needsDeposit = quote.depositCents > 0;
+    // Paiement : réservation gratuite (0), acompte, ou paiement intégral (prestation à 100 % ou choix de la cliente)
+    const dueCents = quote.depositCents > 0 && dto.payInFull ? quote.priceCents : quote.depositCents;
+    const needsDeposit = dueCents > 0;
+    if (needsDeposit && !this.stripe.enabled && !this.stripe.simulationAllowed) {
+      throw new ServiceUnavailableException('Le paiement en ligne n’est pas encore activé sur ce site. Merci de réessayer plus tard.');
+    }
     const holdMinutes = settings.booking.holdMinutes;
 
     const appointment = await this.prisma.$transaction(async (tx) => {
@@ -83,7 +88,7 @@ export class BookingService {
           status: needsDeposit ? 'PENDING_PAYMENT' : settings.booking.autoConfirm ? 'CONFIRMED' : 'PENDING',
           options: quote.optionsSnapshot as unknown as Prisma.InputJsonValue,
           priceCents: quote.priceCents,
-          depositCents: quote.depositCents,
+          depositCents: dueCents,
           holdExpiresAt: needsDeposit ? new Date(Date.now() + holdMinutes * 60_000) : null,
           customerNotes: dto.customerNotes,
           inspirationUrls: dto.inspirationUrls ?? [],
@@ -94,6 +99,7 @@ export class BookingService {
     });
 
     if (!needsDeposit) {
+      // Réservation gratuite : aucun paiement, confirmée tout de suite ou à valider selon le réglage « confirmation automatique »
       await this.afterBooked(appointment.id);
       return { appointment: await this.presentOne(appointment.id), payment: { required: false } };
     }
@@ -104,9 +110,9 @@ export class BookingService {
     try {
       const intent = await this.stripe.createPaymentIntent(
         {
-          amountCents: quote.depositCents,
+          amountCents: dueCents,
           currency: tenant.currency,
-          description: `${tenant.name} — acompte ${appointment.number}`,
+          description: `${tenant.name} — ${dueCents >= quote.priceCents ? 'paiement' : 'acompte'} ${appointment.number}`,
           metadata: { type: 'appointment', appointmentId: appointment.id, tenantId: tenant.id, number: appointment.number },
           idempotencyKey: `appointment_${appointment.id}`,
         },
@@ -125,7 +131,7 @@ export class BookingService {
 
   /** Mode développement sans Stripe */
   async simulateDeposit(tenantId: string, id: string, userId: string) {
-    if (this.stripe.enabled || this.config.get('NODE_ENV') === 'production') throw new ForbiddenException('Simulation indisponible');
+    if (!this.stripe.simulationAllowed) throw new ForbiddenException('Le paiement test est désactivé : configurez Stripe ou ajoutez PAYMENT_SIMULATION=true sur le serveur pour la démonstration.');
     const a = await this.prisma.appointment.findFirst({ where: { id, tenantId, userId } });
     if (!a) throw new NotFoundException('Rendez-vous introuvable');
     await this.markDepositPaid(a.id, `sim_${a.id}`);
@@ -541,6 +547,7 @@ export class BookingService {
       depositPaidCents: a.depositPaidCents,
       depositRefundedCents: a.depositRefundedCents,
       balanceCents: Math.max(0, a.priceCents - (a.depositPaidCents - a.depositRefundedCents)),
+      paymentMode: paymentModeOf(a.priceCents, a.depositCents),
       customerName: a.customerName,
       customerEmail: a.customerEmail,
       customerPhone: a.customerPhone,
@@ -578,6 +585,9 @@ export class BookingService {
       customerPhone: a.customerPhone ?? '',
       depositPaidCents: a.depositPaidCents,
       priceCents: a.priceCents,
+      paymentMode: paymentModeOf(a.priceCents, a.depositCents),
+      balanceCents: Math.max(0, a.priceCents - (a.depositPaidCents - a.depositRefundedCents)),
+      isFullyPaid: a.priceCents > 0 && a.depositPaidCents - a.depositRefundedCents >= a.priceCents,
     };
   }
 

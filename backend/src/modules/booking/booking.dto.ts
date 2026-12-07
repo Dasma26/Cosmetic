@@ -107,6 +107,8 @@ export class CreateAppointmentDto {
   @IsOptional() @IsString() @MaxLength(30) phone?: string;
   @IsOptional() @IsString() locale?: string;
   @IsBoolean() acceptTerms!: boolean;
+  /** Prestation avec acompte : la cliente choisit de régler la totalité dès maintenant */
+  @IsOptional() @IsBoolean() payInFull?: boolean;
 }
 
 export class RescheduleDto {

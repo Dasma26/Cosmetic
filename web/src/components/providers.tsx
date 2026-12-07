@@ -9,6 +9,7 @@ import { PwaProvider } from '@/lib/pwa';
 import { ThemeProvider } from '@/lib/theme';
 import { ToastProvider } from '@/components/ui/toast';
 import { ConfirmProvider } from '@/components/ui/overlay';
+import { Resilience } from '@/components/resilience';
 
 export function Providers({ children }: { children: ReactNode }) {
   const [client] = useState(
@@ -30,7 +31,10 @@ export function Providers({ children }: { children: ReactNode }) {
           <PwaProvider>
             <AuthProvider>
               <ToastProvider>
-                <ConfirmProvider>{children}</ConfirmProvider>
+                <ConfirmProvider>
+                  <Resilience />
+                  {children}
+                </ConfirmProvider>
               </ToastProvider>
             </AuthProvider>
           </PwaProvider>

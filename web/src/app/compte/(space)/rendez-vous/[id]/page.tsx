@@ -143,12 +143,12 @@ export default function AppointmentDetailPage({ params }: { params: Promise<{ id
               </div>
               {a.depositPaidCents > 0 && (
                 <div className="flex justify-between">
-                  <dt className="text-muted">{t('Acompte versé', 'Deposit paid')}</dt>
+                  <dt className="text-muted">{a.paymentMode === 'FULL' ? t('Payé en ligne', 'Paid online') : t('Acompte versé', 'Deposit paid')}</dt>
                   <dd className="font-medium text-ok">− {money(a.depositPaidCents - a.depositRefundedCents)}</dd>
                 </div>
               )}
               <div className="flex justify-between border-t border-line pt-3 text-base font-semibold">
-                <dt>{t('Reste à payer sur place', 'Balance due on site')}</dt>
+                <dt>{a.balanceCents === 0 ? t('Rien à régler sur place', 'Nothing to pay on site') : t('Reste à payer sur place', 'Balance due on site')}</dt>
                 <dd>{money(a.balanceCents)}</dd>
               </div>
             </dl>

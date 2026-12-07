@@ -162,6 +162,9 @@ export interface OrderDetail {
 
 export type AppointmentStatus = 'PENDING_PAYMENT' | 'PENDING' | 'CONFIRMED' | 'COMPLETED' | 'CANCELLED' | 'NO_SHOW';
 
+/** Réservation gratuite, acompte, ou paiement intégral */
+export type PaymentMode = 'FREE' | 'DEPOSIT' | 'FULL';
+
 export interface Appointment {
   id: string;
   number: string;
@@ -177,6 +180,7 @@ export interface Appointment {
   depositPaidCents: number;
   depositRefundedCents: number;
   balanceCents: number;
+  paymentMode: PaymentMode;
   customerName: string;
   customerEmail: string;
   customerPhone: string | null;

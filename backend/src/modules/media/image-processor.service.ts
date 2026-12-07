@@ -1,6 +1,10 @@
 import { Injectable } from '@nestjs/common';
 import sharp from 'sharp';
 
+// Serveur à mémoire limitée (offre gratuite Render) : un seul traitement d'image à la fois, sans cache
+sharp.cache(false);
+sharp.concurrency(1);
+
 export interface MediaEdits {
   /** Recadrage en proportions de l'image (0 → 1) */
   crop?: { x: number; y: number; w: number; h: number };
@@ -86,9 +90,9 @@ export class ImageProcessorService {
         nativeDone = true;
       }
       const resized = sharp(base).resize({ width, withoutEnlargement: true });
-      const webp = await resized.clone().webp({ quality: 80, effort: 4 }).toBuffer({ resolveWithObject: true });
+      const webp = await resized.clone().webp({ quality: 80, effort: 3 }).toBuffer({ resolveWithObject: true });
       variants.push({ size, format: 'webp', buffer: webp.data, width: webp.info.width, height: webp.info.height });
-      const avif = await resized.clone().avif({ quality: 55, effort: 4 }).toBuffer({ resolveWithObject: true });
+      const avif = await resized.clone().avif({ quality: 55, effort: 2 }).toBuffer({ resolveWithObject: true });
       variants.push({ size, format: 'avif', buffer: avif.data, width: avif.info.width, height: avif.info.height });
       if (size === 'md' || size === 'sm') {
         const jpeg = await resized

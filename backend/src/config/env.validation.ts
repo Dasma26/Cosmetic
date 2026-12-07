@@ -35,6 +35,7 @@ export const envValidationSchema = Joi.object({
   VAPID_PRIVATE_KEY: Joi.string().allow('').default(''),
   VAPID_SUBJECT: Joi.string().default('mailto:contact@example.com'),
 
+  PAYMENT_SIMULATION: Joi.boolean().truthy('true').falsy('false').default(false),
   STORAGE_DRIVER: Joi.string().valid('local', 's3').default('local'),
   S3_ENDPOINT: Joi.string().allow('').default(''),
   S3_REGION: Joi.string().default('auto'),

@@ -1,5 +1,5 @@
 /* Service worker : application installable (PWA), mode hors ligne et notifications push. */
-const VERSION = 'v2';
+const VERSION = 'v3';
 const STATIC_CACHE = `static-${VERSION}`;
 const PAGES_CACHE = `pages-${VERSION}`;
 const OFFLINE_URL = '/hors-ligne';
@@ -50,7 +50,8 @@ self.addEventListener('fetch', (event) => {
       caches.open(STATIC_CACHE).then(async (cache) => {
         const hit = await cache.match(req);
         if (hit) return hit;
-        const res = await fetch(req);
+        // Une seule reprise en cas de coupure réseau brève (mobile) : évite un fichier manquant et une page « morte »
+        const res = await fetch(req).catch(() => new Promise((r) => setTimeout(r, 800)).then(() => fetch(req)));
         if (res.ok) cache.put(req, res.clone());
         return res;
       }),

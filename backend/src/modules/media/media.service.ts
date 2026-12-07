@@ -1,5 +1,5 @@
 import { InjectQueue } from '@nestjs/bullmq';
-import { BadRequestException, ConflictException, Injectable, Logger, NotImplementedException } from '@nestjs/common';
+import { BadRequestException, ConflictException, Injectable, Logger, NotImplementedException, ServiceUnavailableException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Prisma } from '@prisma/client';
 import type { Queue } from 'bullmq';
@@ -47,7 +47,12 @@ export class MediaService {
 
       const id = randomUUID();
       const originalKey = `${tenantId}/originals/${id}.${normalized.ext}`;
-      await this.storage.put(originalKey, normalized.buffer, normalized.mimeType);
+      try {
+        await this.storage.put(originalKey, normalized.buffer, normalized.mimeType);
+      } catch (e) {
+        this.logger.error(`Envoi vers le stockage impossible : ${(e as Error).message}`);
+        throw new ServiceUnavailableException(this.storage.explain(e));
+      }
 
       const media = await this.prisma.media.create({
         data: {
@@ -66,16 +71,44 @@ export class MediaService {
           status: 'PROCESSING',
         },
       });
-      if (opts.sync) {
-        // Envois des clientes (photo d'inspiration) : traitement immédiat pour renvoyer les URL
-        await this.process(media.id);
+      // Petits envois (≤ 4 photos) : traitement immédiat, la photo s'affiche tout de suite et la cause
+      // d'une éventuelle erreur est connue. Gros lots : file d'attente, avec repli immédiat si Redis est indisponible.
+      const inline = opts.sync || files.length <= 4;
+      if (inline) {
+        await this.processSafely(media.id);
         results.push(this.present(await this.prisma.media.findUniqueOrThrow({ where: { id: media.id } })));
       } else {
-        await this.queue.add('process', { mediaId: media.id }, DEFAULT_JOB_OPTIONS);
-        results.push(this.present(media));
+        results.push(this.present(await this.enqueueOrProcess(media.id, media)));
       }
     }
     return results;
+  }
+
+  /** Traitement immédiat : une erreur de traitement ne perd pas la photo (statut FAILED, relançable) */
+  private async processSafely(mediaId: string) {
+    try {
+      await this.process(mediaId);
+    } catch (e) {
+      this.logger.error(`Traitement immédiat de ${mediaId} échoué : ${(e as Error).message}`);
+      throw new ServiceUnavailableException(`La photo a été reçue mais n'a pas pu être traitée : ${(e as Error).message}`);
+    }
+  }
+
+  /** File d'attente si disponible, sinon traitement dans la requête */
+  private async enqueueOrProcess<T extends { id: string }>(mediaId: string, media: T): Promise<T> {
+    try {
+      await this.queue.add('process', { mediaId }, DEFAULT_JOB_OPTIONS);
+      return media;
+    } catch (e) {
+      this.logger.warn(`File « media » indisponible (${(e as Error).message}) : traitement immédiat`);
+      await this.processSafely(mediaId);
+      return (await this.prisma.media.findUniqueOrThrow({ where: { id: mediaId } })) as unknown as T;
+    }
+  }
+
+  /** Test complet du stockage (écriture, lecture, suppression) pour le diagnostic de l'admin */
+  async diagnostic() {
+    return this.storage.check();
   }
 
   // ─── Traitement (exécuté par la file media) ────────────────────────────────
@@ -121,8 +154,7 @@ export class MediaService {
         status: 'PROCESSING',
       },
     });
-    await this.queue.add('process', { mediaId: id }, DEFAULT_JOB_OPTIONS);
-    return this.present(updated);
+    return this.present(await this.enqueueOrProcess(id, updated));
   }
 
   /** Retour à la photo d'origine (aucune retouche, détourage annulé) */
@@ -131,8 +163,7 @@ export class MediaService {
     const cutoutKey = (media.edits as Record<string, string> | null)?.cutoutKey;
     if (cutoutKey) await this.storage.delete(cutoutKey);
     const updated = await this.prisma.media.update({ where: { id }, data: { edits: {}, focalX: 0.5, focalY: 0.5, status: 'PROCESSING' } });
-    await this.queue.add('process', { mediaId: id }, DEFAULT_JOB_OPTIONS);
-    return this.present(updated);
+    return this.present(await this.enqueueOrProcess(id, updated));
   }
 
   /** Détourage IA (remove.bg) puis fond blanc, rose pâle ou transparent */
@@ -154,8 +185,7 @@ export class MediaService {
     await this.storage.put(cutoutKey, await this.images.onBackground(cutout, null), 'image/png');
     const edits = { ...((media.edits as object) ?? {}), cutoutKey, background: background ?? undefined };
     const updated = await this.prisma.media.update({ where: { id }, data: { edits, status: 'PROCESSING' } });
-    await this.queue.add('process', { mediaId: id }, DEFAULT_JOB_OPTIONS);
-    return this.present(updated);
+    return this.present(await this.enqueueOrProcess(id, updated));
   }
 
   async updateMeta(tenantId: string, id: string, data: { alt?: Record<string, string>; folder?: string; frame?: string }) {

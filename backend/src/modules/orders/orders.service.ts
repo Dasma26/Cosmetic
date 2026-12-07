@@ -3,6 +3,7 @@ import {
   ConflictException,
   ForbiddenException,
   Injectable,
+  ServiceUnavailableException,
   Logger,
   NotFoundException,
   UnauthorizedException,
@@ -168,6 +169,10 @@ export class OrdersService {
     }
 
     if (!this.stripe.enabled) {
+      if (!this.stripe.simulationAllowed) {
+        await this.cancel(tenant.id, order.id, { refund: false, notify: false, by: 'SYSTEM', reason: 'Paiement indisponible' }).catch(() => undefined);
+        throw new ServiceUnavailableException('Le paiement en ligne n’est pas encore activé sur ce site. Merci de réessayer plus tard.');
+      }
       return {
         order: { id: order.id, number: order.number, totalCents },
         payment: { required: true, simulated: true, expiresAt: order.expiresAt },
@@ -205,7 +210,7 @@ export class OrdersService {
 
   /** Mode développement sans Stripe : valide le paiement d'une commande */
   async simulatePayment(tenantId: string, orderId: string, userId?: string) {
-    if (this.stripe.enabled || this.config.get('NODE_ENV') === 'production') throw new ForbiddenException('Simulation indisponible');
+    if (!this.stripe.simulationAllowed) throw new ForbiddenException('Le paiement test est désactivé : configurez Stripe ou ajoutez PAYMENT_SIMULATION=true sur le serveur pour la démonstration.');
     const order = await this.prisma.order.findFirst({ where: { id: orderId, tenantId, ...(userId ? { userId } : {}) } });
     if (!order) throw new NotFoundException('Commande introuvable');
     await this.markPaid(order.id, `sim_${order.id}`);

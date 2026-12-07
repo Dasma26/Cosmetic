@@ -22,6 +22,17 @@ async function bootstrap() {
     .split(',')
     .map((o) => o.trim())
     .filter(Boolean);
+  // https://exemple.fr et https://www.exemple.fr sont toujours acceptés ensemble
+  for (const o of [...origins]) {
+    try {
+      const u = new URL(o);
+      if (u.hostname === 'localhost' || /^[\d.]+$/.test(u.hostname)) continue;
+      const alt = u.hostname.startsWith('www.') ? u.hostname.slice(4) : `www.${u.hostname}`;
+      if (u.hostname.split('.').length <= 2 || u.hostname.startsWith('www.')) origins.push(`${u.protocol}//${alt}${u.port ? `:${u.port}` : ''}`);
+    } catch {
+      /* origine invalide ignorée */
+    }
+  }
   app.enableCors({
     origin: (origin, cb) => cb(null, !origin || origins.includes('*') || origins.includes(origin)),
     credentials: true,

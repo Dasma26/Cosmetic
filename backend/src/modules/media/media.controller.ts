@@ -76,6 +76,12 @@ export class MediaController {
     return this.media.upload(tenantId, files, { folder: dto.folder, frame: dto.frame, userId: user.id });
   }
 
+  /** Diagnostic du stockage (R2 / S3) : écriture, lecture, suppression */
+  @Get('diagnostic')
+  diagnostic() {
+    return this.media.diagnostic();
+  }
+
   @Get()
   list(@TenantId() tenantId: string, @Query() q: ListMediaQuery) {
     return this.media.list(tenantId, q);

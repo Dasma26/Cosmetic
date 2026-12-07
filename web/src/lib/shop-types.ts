@@ -1,5 +1,5 @@
 /** Types de la vitrine publique (boutique, panier, commande, rendez-vous, contenu). */
-import type { Address, Appointment, Localized, MediaImage, ProductCard } from './types';
+import type { Address, Appointment, Localized, MediaImage, PaymentMode, ProductCard } from './types';
 
 export interface CartLine {
   variantId: string;
@@ -177,6 +177,7 @@ export interface PublicService {
   depositType: string;
   depositValue: number;
   depositCents: number;
+  paymentMode: PaymentMode;
   options: ServiceOption[];
   images: MediaImage[];
 }
@@ -184,6 +185,7 @@ export interface PublicService {
 export interface BookingQuote {
   durationMinutes: number;
   priceCents: number;
+  paymentMode: PaymentMode;
   depositCents: number;
   balanceCents: number;
   options: { id: string; name: Localized; priceCents: number; extraMinutes: number }[];

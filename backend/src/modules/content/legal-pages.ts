@@ -64,7 +64,9 @@ export function buildLegalPages(c: LegalCtx) {
     const mediator = c.mediatorName
       ? `${esc(c.mediatorName)}${c.mediatorUrl ? ` — <a href="${esc(c.mediatorUrl)}" target="_blank" rel="noopener noreferrer">${esc(c.mediatorUrl)}</a>` : ''}`
       : v(null, 'médiateur de la consommation (nom et site)', 'consumer mediator (name and website)');
-    const deposit = c.depositPercent
+    const deposit = c.depositPercent === 100
+      ? fr ? 'le <strong>paiement intégral</strong> de la prestation' : 'the <strong>full payment</strong> of the service'
+      : c.depositPercent
       ? fr ? `un acompte de <strong>${c.depositPercent} %</strong>` : `a <strong>${c.depositPercent}%</strong> deposit`
       : fr ? 'un acompte, dont le montant est indiqué lors de la réservation' : 'a deposit, the amount of which is shown when you book';
 
@@ -178,7 +180,7 @@ ${c.phone ? `<li>Phone: ${esc(c.phone)}</li>` : ''}
 <h2>Réserver</h2>
 <p>Choisissez votre prestation et un créneau disponible en ligne${c.requireAccount ? ' (un compte client est nécessaire)' : ''}. Les réservations se font au moins ${c.minNoticeHours} h à l’avance. Vous recevez une confirmation par e-mail, puis des rappels avant le rendez-vous.</p>
 <h2>Prix et acompte</h2>
-<p>${c.hasDeposit ? `La réservation est confirmée par ${deposit}, déduit du prix final.` : 'Le prix est réglé lors de la prestation.'} Pour les prestations affichées « à partir de », le prix définitif dépend de la longueur, du volume et de la technique ; il vous est confirmé avant de commencer.</p>
+<p>${c.hasDeposit ? `La réservation est confirmée par ${deposit}${c.depositPercent === 100 ? '.' : ', déduit du prix final.'}` : 'Le prix est réglé lors de la prestation.'} Pour les prestations affichées « à partir de », le prix définitif dépend de la longueur, du volume et de la technique ; il vous est confirmé avant de commencer.</p>
 <h2>Annulation et report</h2>
 <ul>
 <li>Annulation ou report gratuit jusqu’à <strong>${c.cancelNoticeHours} h</strong> avant le rendez-vous, depuis votre compte ou en nous écrivant.</li>
@@ -197,7 +199,7 @@ ${c.phone ? `<li>Phone: ${esc(c.phone)}</li>` : ''}
 <h2>Booking</h2>
 <p>Choose your service and an available slot online${c.requireAccount ? ' (a customer account is required)' : ''}. Bookings must be made at least ${c.minNoticeHours} hours in advance. You receive an email confirmation, then reminders before your appointment.</p>
 <h2>Price and deposit</h2>
-<p>${c.hasDeposit ? `Your booking is confirmed with ${deposit}, deducted from the final price.` : 'The price is paid at the appointment.'} For services shown as “from”, the final price depends on length, volume and technique; it is confirmed before we start.</p>
+<p>${c.hasDeposit ? `Your booking is confirmed with ${deposit}${c.depositPercent === 100 ? '.' : ', deducted from the final price.'}` : 'The price is paid at the appointment.'} For services shown as “from”, the final price depends on length, volume and technique; it is confirmed before we start.</p>
 <h2>Cancellation and rescheduling</h2>
 <ul>
 <li>Free cancellation or rescheduling up to <strong>${c.cancelNoticeHours} hours</strong> before the appointment, from your account or by writing to us.</li>

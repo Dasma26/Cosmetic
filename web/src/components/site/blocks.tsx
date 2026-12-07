@@ -136,7 +136,7 @@ function Collection({ d }: { d: Data }) {
       <SectionTitle title={str(d.title) || t('Notre collection', 'Our collection')} />
       <div className="-mx-4 flex snap-x snap-mandatory gap-4 overflow-x-auto px-4 pb-4 scrollbar-none sm:mx-0 sm:grid sm:grid-cols-2 sm:overflow-visible sm:px-0 lg:grid-cols-3">
         {products.map((p, i) => (
-          <div key={p.id} className="w-[72%] shrink-0 snap-start sm:w-auto">
+          <div key={p.id} className="w-[calc((100%-1rem)/2.15)] shrink-0 snap-start sm:w-auto">
             <ProductCardView product={p} index={i} />
           </div>
         ))}

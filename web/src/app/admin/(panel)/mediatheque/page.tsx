@@ -1,9 +1,9 @@
 'use client';
 
-import { useRef, useState, type DragEvent } from 'react';
+import { useEffect, useRef, useState, type DragEvent } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
-import { AlertCircle, Eraser, FlipHorizontal, FolderOpen, ImageIcon, RotateCw, Sparkles, Trash2, UploadCloud, Wand2 } from 'lucide-react';
+import { AlertCircle, CheckCircle2, DatabaseZap, Eraser, FlipHorizontal, FolderOpen, ImageIcon, RotateCw, Sparkles, Trash2, UploadCloud, Wand2 } from 'lucide-react';
 import { api, errorMessage, qs } from '@/lib/api';
 import { cx } from '@/lib/format';
 import { useDebounce } from '@/lib/hooks';
@@ -40,6 +40,36 @@ interface Edits {
 const FILTERS = ['none', 'warm', 'rose', 'soft', 'mono', 'vivid'] as const;
 const RATIOS = ['', '1:1', '4:5', '3:4', '16:9', '9:16'];
 
+interface StorageStatus { driver: string; bucket: string | null; endpoint: string | null; publicUrl: string; ok: boolean; error: string | null }
+
+/** Test du stockage des photos (R2 / S3) : dit précisément ce qui bloque l'envoi */
+function StorageCheck({ auto }: { auto: number }) {
+  const { t } = useI18n();
+  const [res, setRes] = useState<StorageStatus | null>(null);
+  const run = useMutation({ mutationFn: () => api.get<StorageStatus>('/admin/media/diagnostic'), onSuccess: setRes, onError: (e) => setRes({ driver: '?', bucket: null, endpoint: null, publicUrl: '', ok: false, error: errorMessage(e) }) });
+  useEffect(() => { if (auto > 0) run.mutate(); }, [auto]); // eslint-disable-line react-hooks/exhaustive-deps
+  return (
+    <div className="mb-5">
+      <button type="button" onClick={() => run.mutate()} disabled={run.isPending} className="inline-flex items-center gap-1.5 rounded-full border border-line px-3 py-1.5 text-sm text-muted transition hover:border-primary hover:text-primary">
+        <DatabaseZap className={cx('h-4 w-4', run.isPending && 'animate-pulse')} />{run.isPending ? t('Test en cours…', 'Testing…') : t('Tester le stockage des photos', 'Test photo storage')}
+      </button>
+      {res && (
+        <motion.div initial={{ opacity: 0, y: -6 }} animate={{ opacity: 1, y: 0 }} className={cx('card-soft mt-3 flex items-start gap-3 p-4 text-sm', res.ok ? 'border-ok/50' : 'border-bad/50')}>
+          {res.ok ? <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-ok" /> : <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-bad" />}
+          <div className="min-w-0">
+            <p className="font-medium">{res.ok ? t('Le stockage fonctionne : écriture, lecture et suppression réussies.', 'Storage works: write, read and delete succeeded.') : res.error}</p>
+            <p className="mt-1 break-all text-xs text-muted">
+              {res.driver === 'local'
+                ? t('Mode : disque du serveur (STORAGE_DRIVER=local). Sur Render, ces fichiers disparaissent à chaque redémarrage : passez à STORAGE_DRIVER=s3.', 'Mode: server disk (STORAGE_DRIVER=local). On Render these files vanish on restart: switch to STORAGE_DRIVER=s3.')
+                : `${res.driver} · ${res.bucket ?? '—'} · ${res.endpoint ?? '—'}`}
+            </p>
+          </div>
+        </motion.div>
+      )}
+    </div>
+  );
+}
+
 export default function MediaPage() {
   const { t } = useI18n();
   const qc = useQueryClient();
@@ -51,6 +81,7 @@ export default function MediaPage() {
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState<string | null>(null);
   const [drag, setDrag] = useState(false);
+  const [failures, setFailures] = useState(0);
   const q = useDebounce(search);
 
   const params = { folder: folder || undefined, q: q || undefined, missingAlt: missing || undefined, page, pageSize: 40 };
@@ -65,7 +96,7 @@ export default function MediaPage() {
       return api.upload<Item[]>('/admin/media', form);
     },
     onSuccess: (items) => { toast.success(t(`${items.length} photo(s) ajoutée(s)`, `${items.length} photo(s) added`)); qc.invalidateQueries({ queryKey: ['media'] }); },
-    onError: (e) => toast.error(errorMessage(e)),
+    onError: (e) => { toast.error(errorMessage(e)); setFailures((n) => n + 1); },
   });
   const pick = (files: FileList | File[] | null) => {
     const list = Array.from(files ?? []).filter((f) => f.type.startsWith('image/'));
@@ -81,6 +112,7 @@ export default function MediaPage() {
         actions={<Button icon={UploadCloud} loading={upload.isPending} onClick={() => fileRef.current?.click()}>{t('Envoyer des photos', 'Upload photos')}</Button>}
       />
       <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => { pick(e.target.files); e.target.value = ''; }} />
+      <StorageCheck auto={failures} />
 
       <div className="mb-5 flex flex-wrap items-center gap-3">
         <SearchInput className="w-full sm:max-w-xs" value={search} onChange={(v) => { setSearch(v); setPage(1); }} />

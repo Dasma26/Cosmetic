@@ -12,6 +12,12 @@ const INCLUDE = {
 
 type ServiceFull = Prisma.ServiceGetPayload<{ include: typeof INCLUDE }>;
 
+/** Mode de paiement déduit du prix et de l'acompte : réservation gratuite, acompte, ou paiement intégral */
+export function paymentModeOf(priceCents: number, depositCents: number): 'FREE' | 'DEPOSIT' | 'FULL' {
+  if (depositCents <= 0) return 'FREE';
+  return depositCents >= priceCents ? 'FULL' : 'DEPOSIT';
+}
+
 @Injectable()
 export class ServicesService {
   constructor(private readonly prisma: PrismaService) {}
@@ -97,7 +103,9 @@ export class ServicesService {
     const durationMinutes = service.durationMinutes + options.reduce((s, o) => s + o.extraMinutes, 0);
     const priceCents = service.priceCents + options.reduce((s, o) => s + o.priceCents, 0);
     const depositCents = this.deposit(service, priceCents);
+    const mode = paymentModeOf(priceCents, depositCents);
     return {
+      paymentMode: mode,
       service,
       options,
       durationMinutes,
@@ -131,6 +139,7 @@ export class ServicesService {
       depositType: s.depositType,
       depositValue: s.depositValue,
       depositCents: this.deposit(s, s.priceCents),
+      paymentMode: paymentModeOf(s.priceCents, this.deposit(s, s.priceCents)),
       isActive: s.isActive,
       position: s.position,
       options: s.options
