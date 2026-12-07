@@ -5,22 +5,27 @@ import { motion } from 'framer-motion';
 import { Moon, Sun } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { DEFAULT_LOGO, DEFAULT_LOGO_DARK } from '@/lib/brand-assets';
 import { cx } from '@/lib/format';
 import { useI18n } from '@/lib/i18n';
 import { useTheme } from '@/lib/theme';
 
-/** Logo de la boutique : image des réglages si elle existe, sinon le nom en lettres espacées */
-export function Logo({ href = '/', className, compact }: { href?: string; className?: string; compact?: boolean }) {
+/**
+ * Logo de la boutique : image des réglages si elle existe, sinon le logo livré avec le site
+ * (public/brand), sinon le nom en lettres espacées.
+ */
+export function Logo({ href = '/', className, compact, large }: { href?: string; className?: string; compact?: boolean; large?: boolean }) {
   const { site, resolved } = useTheme();
-  const logo = resolved === 'dark' ? site?.branding?.logoDarkUrl || site?.branding?.logoUrl : site?.branding?.logoUrl;
+  const light = site?.branding?.logoUrl || DEFAULT_LOGO;
+  const logo = resolved === 'dark' ? site?.branding?.logoDarkUrl || (site?.branding?.logoUrl ? site.branding.logoUrl : DEFAULT_LOGO_DARK) : light;
   const name = site?.shop?.name ?? 'Les Soins Dasma';
   return (
-    <Link href={href} className={cx('inline-flex items-center gap-2', className)} aria-label={name}>
+    <Link href={href} className={cx('inline-flex min-w-0 items-center gap-2', className)} aria-label={name}>
       {logo ? (
         // eslint-disable-next-line @next/next/no-img-element
-        <img src={logo} alt={name} className={cx('w-auto object-contain', compact ? 'h-8' : 'h-10')} />
+        <img src={logo} alt={name} className={cx('w-auto max-w-[9.5rem] object-contain transition-[height] duration-300 sm:max-w-none', large ? 'h-16' : compact ? 'h-9' : 'h-11')} />
       ) : (
-        <span className="font-heading text-[0.95rem] font-semibold uppercase tracking-[0.22em] text-primary">{name}</span>
+        <span className="truncate font-heading text-[0.8rem] font-semibold uppercase tracking-[0.18em] text-primary sm:text-[0.95rem] sm:tracking-[0.22em]">{name}</span>
       )}
     </Link>
   );

@@ -182,7 +182,7 @@ function Header() {
               <Menu className="h-5 w-5" />
             </button>
           </div>
-          <Logo className="max-lg:absolute max-lg:left-1/2 max-lg:-translate-x-1/2" compact={scrolled} />
+          <Logo className="max-lg:mr-auto" compact={scrolled} />
           <DesktopNav items={items} />
           <div className="flex items-center gap-0.5 sm:gap-1">
             <button type="button" className="btn btn-ghost btn-icon" onClick={() => setSearch(true)} aria-label={t('Rechercher', 'Search')}>
@@ -237,7 +237,7 @@ function Footer() {
     <footer className="mt-24 border-t border-line bg-surface">
       <div className="mx-auto grid max-w-7xl gap-10 px-4 py-14 sm:px-6 md:grid-cols-2 lg:grid-cols-[1.3fr_1fr_1fr_1.4fr]">
         <div>
-          <Logo />
+          <Logo large />
           <p className="mt-4 max-w-xs text-sm leading-relaxed text-muted">{t("L'expertise du soin capillaire au service de vos cheveux.", 'Hair care expertise, devoted to your hair.')}</p>
           {!!socials.length && (
             <div className="mt-5 flex gap-2">
