@@ -171,7 +171,8 @@ export class AuthController {
   }
 
   private cookieOptions() {
-    const domain = this.config.get<string>('COOKIE_DOMAIN') || undefined;
+    // Tolère une valeur saisie avec des guillemets ou des espaces (ex. "" collé dans Render) : un domaine invalide ferait échouer la connexion
+    const domain = (this.config.get<string>('COOKIE_DOMAIN') ?? '').replace(/["'\s]/g, '') || undefined;
     return {
       httpOnly: true,
       secure: this.config.get<boolean>('COOKIE_SECURE', false),
