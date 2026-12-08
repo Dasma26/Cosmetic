@@ -23,6 +23,9 @@ export interface PublicUser {
   twoFactorEnabled: boolean;
   loyaltyPoints: number;
   hasPassword: boolean;
+  /** Compte relié à Google / Apple */
+  hasGoogle?: boolean;
+  hasApple?: boolean;
   lastLoginAt: string | null;
   createdAt: string;
 }
@@ -199,7 +202,15 @@ export interface Appointment {
   icsUrl: string | null;
   adminNotes?: string | null;
   locale?: string;
+  /** Admin : encaissements */
+  depositPaidAt?: string | null;
+  onSitePaidCents?: number;
+  onSiteMethod?: OnSiteMethod | null;
+  completedAt?: string | null;
+  collectedCents?: number;
 }
+
+export type OnSiteMethod = 'CASH' | 'CARD' | 'TRANSFER' | 'OTHER';
 
 export interface ProductCard {
   id: string;
@@ -262,6 +273,8 @@ export interface SiteConfig {
   menus?: Record<string, MenuItem[]>;
   seo?: { defaultTitle?: string; defaultDescription?: string; [k: string]: unknown };
   googleClientId?: string | null;
+  /** Services ID « Se connecter avec Apple » (vide : bouton masqué) */
+  appleClientId?: string | null;
   stripePublishableKey?: string | null;
 }
 

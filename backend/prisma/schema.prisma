@@ -108,6 +108,8 @@ model User {
   emailVerifiedAt   DateTime?
   passwordHash      String?
   googleId          String?
+  /// Identifiant « Se connecter avec Apple » (sub du jeton Apple, stable même si l'e-mail est masqué)
+  appleId           String?
   role              Role      @default(CUSTOMER)
   /// Droits d'une collaboratrice : ["orders","shipping","agenda","catalog","content","customers","settings"]
   permissions       String[]  @default([])
@@ -132,6 +134,7 @@ model User {
 
   tenant            Tenant?            @relation(fields: [tenantId], references: [id], onDelete: Cascade)
   sessions          Session[]
+  passkeys          Passkey[]
   tokens            AuthToken[]
   addresses         Address[]
   orders            Order[]
@@ -144,6 +147,7 @@ model User {
 
   @@unique([tenantId, email])
   @@index([tenantId, role])
+  @@index([tenantId, appleId])
 }
 
 model Session {
@@ -156,6 +160,26 @@ model Session {
   revokedAt        DateTime?
   createdAt        DateTime  @default(now())
   user             User      @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId])
+}
+
+/// Clé d'accès (passkey) : connexion par Face ID, Touch ID, empreinte ou code de l'appareil, sans mot de passe.
+/// Seule la clé PUBLIQUE est stockée : la clé privée ne quitte jamais le téléphone / le gestionnaire de mots de passe.
+model Passkey {
+  id           String    @id @default(cuid())
+  userId       String
+  /// Identifiant de la clé (base64url) envoyé par l'appareil à chaque connexion
+  credentialId String    @unique
+  publicKey    Bytes
+  counter      BigInt    @default(0)
+  transports   String[]  @default([])
+  /// Ex. « iPhone · Trousseau iCloud »
+  name         String
+  backedUp     Boolean   @default(false)
+  lastUsedAt   DateTime?
+  createdAt    DateTime  @default(now())
+  user         User      @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   @@index([userId])
 }
@@ -870,6 +894,14 @@ model Appointment {
   depositCents          Int               @default(0)
   depositPaidCents      Int               @default(0)
   depositRefundedCents  Int               @default(0)
+  /// Date du paiement en ligne (acompte ou totalité) : rattache l'encaissement au bon jour du chiffre d'affaires
+  depositPaidAt         DateTime?
+  /// Encaissé au salon à la fin de la prestation (solde, supplément…)
+  onSitePaidCents       Int               @default(0)
+  /// CASH | CARD | TRANSFER | OTHER
+  onSiteMethod          String?
+  /// Prestation marquée « réalisée »
+  completedAt           DateTime?
   stripePaymentIntentId String?           @unique
   holdExpiresAt         DateTime?
   customerNotes         String?
@@ -888,6 +920,8 @@ model Appointment {
   @@unique([tenantId, number])
   @@index([tenantId, startAt])
   @@index([tenantId, status])
+  @@index([tenantId, depositPaidAt])
+  @@index([tenantId, completedAt])
 }
 
 model WaitlistEntry {

@@ -1,4 +1,5 @@
-import { IsBoolean, IsEmail, IsIn, IsOptional, IsString, Length, Matches, MaxLength, MinLength } from 'class-validator';
+import { IsBoolean, IsEmail, IsIn, IsObject, IsOptional, IsString, Length, Matches, MaxLength, MinLength } from 'class-validator';
+import type { AuthenticationResponseJSON, RegistrationResponseJSON } from '@simplewebauthn/server';
 import { Transform } from 'class-transformer';
 
 const lower = ({ value }: { value: unknown }) => (typeof value === 'string' ? value.trim().toLowerCase() : value);
@@ -70,6 +71,50 @@ export class GoogleLoginDto {
   @IsOptional()
   @IsString()
   locale?: string;
+}
+
+export class AppleLoginDto extends GoogleLoginDto {
+  /** Transmis par Apple uniquement lors de la toute première autorisation */
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  firstName?: string;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(80)
+  lastName?: string;
+}
+
+export class PasskeyRegisterDto {
+  @IsString()
+  challengeToken!: string;
+
+  @IsObject()
+  response!: RegistrationResponseJSON;
+
+  @IsOptional()
+  @IsString()
+  @MaxLength(60)
+  name?: string;
+}
+
+export class PasskeyLoginDto {
+  @IsString()
+  challengeToken!: string;
+
+  @IsObject()
+  response!: AuthenticationResponseJSON;
+
+  @IsOptional()
+  @IsString()
+  cartToken?: string;
+}
+
+export class PasskeyRenameDto {
+  @IsString()
+  @Length(1, 60)
+  name!: string;
 }
 
 export class RefreshDto {

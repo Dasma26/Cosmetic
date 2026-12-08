@@ -4,7 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
-import { AlertTriangle, CalendarClock, CalendarDays, MessageSquare, Package, PackageOpen, RotateCcw, ShoppingBag, Star, UserPlus, Wallet } from 'lucide-react';
+import { AlertTriangle, CalendarCheck, CalendarClock, CalendarDays, MessageSquare, Package, PackageOpen, RotateCcw, ShoppingBag, Star, UserPlus, Wallet } from 'lucide-react';
 import { api } from '@/lib/api';
 import { cx } from '@/lib/format';
 import { useAuth } from '@/lib/auth';
@@ -15,6 +15,7 @@ import { AreaChart, BarList } from '@/components/charts/charts';
 import { Badge, EmptyState, ErrorState, Skeleton } from '@/components/ui/feedback';
 import { SegmentedControl } from '@/components/ui/form';
 import { PageHeader, Section, StatCard } from '@/components/ui/layout-bits';
+import { PasskeyNudge } from '@/components/shared/security-panels';
 
 type Range = '7d' | '30d' | '90d' | '12m';
 
@@ -23,6 +24,7 @@ interface Dashboard {
   kpis: {
     revenueCents: number;
     revenueChangePct: number | null;
+    shopRevenueCents?: number;
     orders: number;
     ordersChangePct: number | null;
     averageBasketCents: number;
@@ -33,7 +35,7 @@ interface Dashboard {
     newCustomersChangePct: number | null;
     newSubscribers: number;
   };
-  series: { date: string; revenueCents: number; orders: number; appointments: number }[];
+  series: { date: string; revenueCents: number; shopCents?: number; appointmentCents?: number; orders: number; appointments: number }[];
   period: { unit: 'day' | 'month' };
   topProducts: { productId: string; name: Localized; slug: string | null; quantity: number; revenueCents: number }[];
   today: { appointments: Appointment[]; nextAppointments: Appointment[]; ordersCount: number; revenueCents: number };
@@ -41,6 +43,7 @@ interface Dashboard {
     ordersToShip: number;
     returnRequests: number;
     appointmentsToApprove: number;
+    appointmentsToClose?: number;
     reviewsToModerate: number;
     unreadMessages: number;
     lowStock: { variantId: string; productId: string; sku: string; stock: number; threshold: number; name: Localized; variantName: Localized | null; outOfStock: boolean }[];
@@ -74,6 +77,7 @@ export function DashboardView() {
     { key: 'ship', show: can('orders'), n: todo?.ordersToShip ?? 0, label: t('Commandes à expédier', 'Orders to ship'), icon: PackageOpen, href: '/admin/commandes?view=to-ship', tone: 'text-primary bg-primary/12' },
     { key: 'ret', show: can('orders'), n: todo?.returnRequests ?? 0, label: t('Demandes de retour', 'Return requests'), icon: RotateCcw, href: '/admin/commandes', tone: 'text-warn bg-warn/14' },
     { key: 'rdv', show: can('agenda'), n: todo?.appointmentsToApprove ?? 0, label: t('Rendez-vous à valider', 'Appointments to approve'), icon: CalendarClock, href: '/admin/agenda', tone: 'text-primary bg-primary/12' },
+    { key: 'close', show: can('agenda') && (todo?.appointmentsToClose ?? 0) > 0, n: todo?.appointmentsToClose ?? 0, label: t('RDV passés à clôturer', 'Past appointments to close'), icon: CalendarCheck, href: '/admin/rendez-vous?view=to-close', tone: 'text-warn bg-warn/14' },
     { key: 'rev', show: can('catalog'), n: todo?.reviewsToModerate ?? 0, label: t('Avis à modérer', 'Reviews to moderate'), icon: Star, href: '/admin/avis', tone: 'text-warn bg-warn/14' },
     { key: 'msg', show: can('customers'), n: todo?.unreadMessages ?? 0, label: t('Messages non lus', 'Unread messages'), icon: MessageSquare, href: '/admin/messages', tone: 'text-primary bg-primary/12' },
   ].filter((c) => c.show);
@@ -102,6 +106,7 @@ export function DashboardView() {
         <ErrorState onRetry={() => refetch()} />
       ) : (
         <div className="space-y-6">
+          <PasskeyNudge />
           {/* À traiter */}
           {todoCards.length > 0 && (
             <div className="grid grid-cols-2 gap-3 md:grid-cols-3 xl:grid-cols-5">
@@ -128,9 +133,9 @@ export function DashboardView() {
                 Array.from({ length: 4 }).map((_, i) => <Skeleton key={i} className="h-36" />)
               ) : data ? (
                 <>
-                  <StatCard label={t("Chiffre d'affaires", 'Revenue')} value={data.kpis.revenueCents} format={(n) => money(n)} change={data.kpis.revenueChangePct} icon={Wallet} delay={0} />
+                  <StatCard label={t("Chiffre d'affaires", 'Revenue')} value={data.kpis.revenueCents} format={(n) => money(n)} change={data.kpis.revenueChangePct} icon={Wallet} hint={`${t('Boutique', 'Shop')} ${money(data.kpis.shopRevenueCents ?? data.kpis.revenueCents)} · ${t('RDV', 'Appts')} ${money(data.kpis.appointmentRevenueCents)}`} delay={0} />
                   <StatCard label={t('Commandes', 'Orders')} value={data.kpis.orders} change={data.kpis.ordersChangePct} icon={ShoppingBag} hint={`${t('Panier moyen', 'Avg. basket')} ${money(data.kpis.averageBasketCents)}`} delay={0.05} />
-                  <StatCard label={t('Rendez-vous', 'Appointments')} value={data.kpis.appointments} change={data.kpis.appointmentsChangePct} icon={CalendarDays} hint={`${money(data.kpis.appointmentRevenueCents)} ${t('réalisés', 'done')}`} delay={0.1} />
+                  <StatCard label={t('Rendez-vous', 'Appointments')} value={data.kpis.appointments} change={data.kpis.appointmentsChangePct} icon={CalendarDays} hint={`${money(data.kpis.appointmentRevenueCents)} ${t('encaissés', 'collected')}`} href="/admin/rendez-vous" delay={0.1} />
                   <StatCard label={t('Nouvelles clientes', 'New customers')} value={data.kpis.newCustomers} change={data.kpis.newCustomersChangePct} icon={UserPlus} hint={`+${data.kpis.newSubscribers} ${t('inscrites newsletter', 'newsletter')}`} delay={0.15} />
                 </>
               ) : null}
@@ -140,7 +145,7 @@ export function DashboardView() {
           <div className="grid gap-6 xl:grid-cols-3">
             {can('reports') && (
               <Section className="xl:col-span-2" title={t("Chiffre d'affaires", 'Revenue')} description={t('Ventes payées, remboursements déduits', 'Paid sales, minus refunds')}>
-                {data ? <AreaChart data={data.series.map((s) => ({ label: label(s.date), value: s.revenueCents, tooltip: `${label(s.date)} · ${s.orders} ${t('commande(s)', 'order(s)')}` }))} format={(n) => money(n)} /> : <Skeleton className="h-56" />}
+                {data ? <AreaChart data={data.series.map((s) => ({ label: label(s.date), value: s.revenueCents, tooltip: `${label(s.date)} · ${t('boutique', 'shop')} ${money(s.shopCents ?? s.revenueCents)} (${s.orders} ${t('cde', 'ord.')}) · ${t('RDV', 'appts')} ${money(s.appointmentCents ?? 0)}` }))} format={(n) => money(n)} /> : <Skeleton className="h-56" />}
               </Section>
             )}
             {can('reports') && (

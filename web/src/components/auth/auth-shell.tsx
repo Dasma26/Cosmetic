@@ -3,7 +3,7 @@
 import type { ReactNode } from 'react';
 import { motion } from 'framer-motion';
 import Link from 'next/link';
-import { ArrowLeft, Calendar, Globe, Heart, Package, ShieldCheck, Sparkles, Users } from 'lucide-react';
+import { Calendar, Globe, Heart, House, Package, ShieldCheck, Sparkles, Users } from 'lucide-react';
 import { Logo, LangSwitch, ThemeToggle } from '@/components/brand/brand';
 import { useI18n } from '@/lib/i18n';
 import { useTheme } from '@/lib/theme';
@@ -55,15 +55,15 @@ export function AuthShell({ children, audience = 'customer', title, subtitle }: 
         </div>
       </aside>
 
-      {/* Formulaire */}
-      <main className="flex min-h-dvh flex-col px-4 py-5 sm:px-8">
+      {/* Formulaire : tout tient sur un écran de téléphone, sans défilement */}
+      <main className="flex min-h-dvh flex-col px-4 pb-[max(1rem,env(safe-area-inset-bottom))] pt-[max(0.75rem,env(safe-area-inset-top))] sm:px-8 sm:py-5">
         <div className="mx-auto flex w-full max-w-md items-center justify-between lg:max-w-lg">
           <div className="lg:invisible">
-            <Logo href="/" />
+            <Logo href="/" compact />
           </div>
           <div className="flex items-center gap-1">
-            <Link href="/" className="btn btn-ghost btn-icon sm:hidden" aria-label={t('Retour au site', 'Back to the site')}>
-              <Globe className="h-5 w-5" />
+            <Link href="/" className="btn btn-ghost btn-icon sm:hidden" aria-label={t('Retour au site', 'Back to the site')} title={t('Retour au site', 'Back to the site')}>
+              <House className="h-5 w-5" />
             </Link>
             <Link href="/" className="btn btn-ghost btn-sm hidden sm:inline-flex">
               <Globe className="h-4 w-4" />
@@ -73,15 +73,11 @@ export function AuthShell({ children, audience = 'customer', title, subtitle }: 
             <ThemeToggle />
           </div>
         </div>
-        <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center py-8 lg:max-w-lg">
+        <div className="mx-auto flex w-full max-w-md flex-1 flex-col justify-center pb-[8vh] pt-5 sm:py-8 lg:max-w-lg">
           <motion.div initial={{ opacity: 0, y: 24 }} animate={{ opacity: 1, y: 0 }} transition={{ type: 'spring', stiffness: 240, damping: 26 }}>
-            <h1 className="text-3xl font-semibold sm:text-4xl">{title}</h1>
-            {subtitle && <p className="mt-2 text-muted">{subtitle}</p>}
-            <div className="mt-8">{children}</div>
-            <Link href="/" className="mt-6 flex items-center justify-center gap-2 rounded-full border border-line px-4 py-2.5 text-sm font-medium text-muted transition hover:border-primary hover:text-primary">
-              <ArrowLeft className="h-4 w-4" />
-              {t('Retour au site', 'Back to the site')}
-            </Link>
+            <h1 className="text-[1.7rem] font-semibold leading-tight sm:text-4xl">{title}</h1>
+            {subtitle && <p className="mt-1.5 text-sm text-muted sm:mt-2 sm:text-base">{subtitle}</p>}
+            <div className="mt-5 sm:mt-8">{children}</div>
           </motion.div>
         </div>
       </main>

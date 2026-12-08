@@ -311,7 +311,6 @@ export async function bootstrapTenant(
         { label: { fr: 'Boutique', en: 'Shop' }, href: '/boutique' },
         { label: { fr: 'Nos soins', en: 'Our care' }, href: '/nos-soins' },
         { label: { fr: 'Rendez-vous', en: 'Appointments' }, href: '/rendez-vous' },
-        { label: { fr: 'Galerie', en: 'Gallery' }, href: '/galerie' },
         { label: { fr: 'À propos', en: 'About' }, href: '/a-propos' },
         { label: { fr: 'Contact', en: 'Contact' }, href: '/contact' },
       ],

@@ -15,6 +15,7 @@ import { ProductCardView } from '@/components/site/product-card';
 import { ServiceCard } from '@/components/site/parts';
 import { Badge, ErrorState, Skeleton } from '@/components/ui/feedback';
 import { cx } from '@/lib/format';
+import { PasskeyNudge } from '@/components/shared/security-panels';
 
 interface Overview {
   user: { firstName: string | null; lastName: string | null; email: string; loyaltyPoints: number; memberSince: string };
@@ -84,6 +85,8 @@ export function AccountHomeView() {
           </div>
         </motion.div>
       )}
+
+      <PasskeyNudge />
 
       {/* Bandeau d'accueil : même ambiance que le site public, texte toujours lisible */}
       <motion.section initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} className="relative overflow-hidden rounded-[var(--r-card)] border border-line bg-gradient-to-br from-soft via-surface to-canvas p-4 sm:p-8">

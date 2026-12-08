@@ -10,7 +10,7 @@ import { useI18n } from '@/lib/i18n';
 import type { PublicUser } from '@/lib/types';
 import { Avatar } from '@/components/brand/brand';
 import { DisplaySection, NotificationPrefsSection, PushSection } from '@/components/shared/preferences-panels';
-import { PasswordSection, SessionsSection, TwoFactorSection } from '@/components/shared/security-panels';
+import { PasskeysSection, PasswordSection, SessionsSection, TwoFactorSection } from '@/components/shared/security-panels';
 import { Badge } from '@/components/ui/feedback';
 import { EditableSection } from '@/components/ui/editable-section';
 import { Field, Input } from '@/components/ui/form';
@@ -55,7 +55,7 @@ export default function AdminProfilePage() {
             </div>
           </EditableSection>
         )}
-        {tab === 'security' && (<><div className="flex items-center gap-2 text-sm text-muted"><KeyRound className="h-4 w-4" />{t('Activez la double authentification : elle protège les données de vos clientes.', 'Turn on two-factor authentication: it protects your customers’ data.')}</div><PasswordSection /><TwoFactorSection /><SessionsSection loginPath="/admin/connexion" /></>)}
+        {tab === 'security' && (<><div className="flex items-center gap-2 text-sm text-muted"><KeyRound className="h-4 w-4" />{t('Activez la double authentification : elle protège les données de vos clientes.', 'Turn on two-factor authentication: it protects your customers’ data.')}</div><PasskeysSection /><PasswordSection /><TwoFactorSection /><SessionsSection loginPath="/admin/connexion" /></>)}
         {tab === 'prefs' && (<><DisplaySection /><NotificationPrefsSection categories={['orders', 'appointments', 'stock']} /><PushSection /></>)}
       </motion.div>
     </>

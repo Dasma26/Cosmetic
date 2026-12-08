@@ -4,6 +4,7 @@ import { JwtService } from '@nestjs/jwt';
 import type { AuthTokenType, Role, Tenant, User } from '@prisma/client';
 import * as argon2 from 'argon2';
 import { OAuth2Client } from 'google-auth-library';
+import { createRemoteJWKSet, jwtVerify } from 'jose';
 import { authenticator } from 'otplib';
 import * as QRCode from 'qrcode';
 import { PrismaService } from '../../prisma/prisma.service';
@@ -26,12 +27,17 @@ export interface AuthResult {
   refreshExpiresAt: Date;
 }
 
-export type PublicUser = Omit<User, 'passwordHash' | 'twoFactorSecret' | 'googleId'> & { hasPassword: boolean };
+export type PublicUser = Omit<User, 'passwordHash' | 'twoFactorSecret' | 'googleId' | 'appleId'> & { hasPassword: boolean; hasGoogle: boolean; hasApple: boolean };
 
 export function toPublicUser(user: User): PublicUser {
   // eslint-disable-next-line @typescript-eslint/no-unused-vars
-  const { passwordHash, twoFactorSecret, googleId, ...rest } = user;
-  return { ...rest, hasPassword: !!passwordHash };
+  const { passwordHash, twoFactorSecret, googleId, appleId, ...rest } = user;
+  return { ...rest, hasPassword: !!passwordHash, hasGoogle: !!googleId, hasApple: !!appleId };
+}
+
+export interface SocialOptions {
+  cartToken?: string;
+  locale?: string;
 }
 
 const ADMIN_ROLES: Role[] = ['ADMIN', 'STAFF', 'SUPER_ADMIN'];
@@ -113,7 +119,7 @@ export class AuthService {
     return this.issueTokens(user, meta);
   }
 
-  async loginWithGoogle(tenant: Tenant, idToken: string, meta: SessionMeta, opts: { cartToken?: string; locale?: string }) {
+  async loginWithGoogle(tenant: Tenant, idToken: string, meta: SessionMeta, opts: SocialOptions) {
     if (!this.google) throw new BadRequestException('Connexion Google non configurée');
     const ticket = await this.google
       .verifyIdToken({ idToken, audience: this.config.get('GOOGLE_CLIENT_ID') })
@@ -122,26 +128,89 @@ export class AuthService {
       });
     const p = ticket.getPayload();
     if (!p?.email || !p.email_verified) throw new UnauthorizedException('Adresse Google non vérifiée');
-    const email = p.email.toLowerCase();
+    return this.socialSignIn(tenant, { provider: 'google', sub: p.sub, email: p.email, firstName: p.given_name, lastName: p.family_name }, meta, opts);
+  }
 
-    let user = await this.prisma.user.findUnique({ where: { tenantId_email: { tenantId: tenant.id, email } } });
+  /**
+   * « Se connecter avec Apple » : le jeton signé par Apple est vérifié avec ses clés publiques (JWKS).
+   * Apple n'envoie le prénom et le nom qu'à la TOUTE PREMIÈRE autorisation (le site les transmet alors) et
+   * peut masquer l'adresse (…@privaterelay.appleid.com) : le compte est donc retrouvé d'abord par l'identifiant Apple.
+   */
+  async loginWithApple(tenant: Tenant, idToken: string, meta: SessionMeta, opts: SocialOptions & { firstName?: string; lastName?: string }) {
+    const audiences = this.appleAudiences();
+    if (!audiences.length) throw new BadRequestException('Connexion Apple non configurée');
+    const p = await jwtVerify(idToken, this.appleKeys(), { issuer: 'https://appleid.apple.com', audience: audiences })
+      .then((r) => r.payload as { sub?: string; email?: string; email_verified?: boolean | string })
+      .catch(() => {
+        throw new UnauthorizedException('Jeton Apple invalide ou expiré');
+      });
+    if (!p.sub) throw new UnauthorizedException('Jeton Apple invalide');
+    const verified = p.email_verified === true || p.email_verified === 'true';
+    return this.socialSignIn(
+      tenant,
+      { provider: 'apple', sub: p.sub, email: p.email && verified ? p.email : undefined, firstName: opts.firstName?.trim().slice(0, 80), lastName: opts.lastName?.trim().slice(0, 80) },
+      meta,
+      opts,
+    );
+  }
+
+  /** Identifiants Apple acceptés : Services ID du site (+ identifiant d'une future application iOS), séparés par des virgules */
+  private appleAudiences() {
+    return (this.config.get<string>('APPLE_CLIENT_ID') ?? '')
+      .split(',')
+      .map((v) => v.trim())
+      .filter(Boolean);
+  }
+
+  private appleJwks?: ReturnType<typeof createRemoteJWKSet>;
+  private appleKeys() {
+    // Clés publiques d'Apple, gardées en cache et renouvelées automatiquement quand Apple en change
+    this.appleJwks ??= createRemoteJWKSet(new URL('https://appleid.apple.com/auth/keys'), { cooldownDuration: 60_000 });
+    return this.appleJwks;
+  }
+
+  /** Connexion ou création de compte via un fournisseur d'identité (Google, Apple) */
+  private async socialSignIn(
+    tenant: Tenant,
+    id: { provider: 'google' | 'apple'; sub: string; email?: string; firstName?: string; lastName?: string },
+    meta: SessionMeta,
+    opts: SocialOptions,
+  ) {
+    const email = id.email?.toLowerCase();
+    const idField = id.provider === 'google' ? 'googleId' : 'appleId';
+
+    let user = await this.prisma.user.findFirst({ where: { tenantId: tenant.id, [idField]: id.sub } });
+    if (!user && email) user = await this.prisma.user.findUnique({ where: { tenantId_email: { tenantId: tenant.id, email } } });
     if (!user) {
+      if (!email) {
+        throw new BadRequestException(
+          id.provider === 'apple'
+            ? "Apple n'a pas transmis votre adresse e-mail. Dans Réglages › Identifiant Apple › Se connecter avec Apple, retirez la boutique puis réessayez."
+            : 'Adresse e-mail indisponible',
+        );
+      }
       user = await this.prisma.user.create({
         data: {
           tenantId: tenant.id,
           email,
-          googleId: p.sub,
+          [idField]: id.sub,
           emailVerifiedAt: new Date(),
-          firstName: p.given_name,
-          lastName: p.family_name,
+          firstName: id.firstName || undefined,
+          lastName: id.lastName || undefined,
           locale: opts.locale && tenant.locales.includes(opts.locale) ? opts.locale : tenant.defaultLocale,
         },
       });
       await this.notifications.notify(tenant.id, 'auth.welcome', this.recipient(user), { customer: user }, { category: 'account', push: false });
-    } else if (!user.googleId || !user.emailVerifiedAt) {
+    } else if (user[idField] !== id.sub || !user.emailVerifiedAt || (!user.firstName && id.firstName)) {
       user = await this.prisma.user.update({
         where: { id: user.id },
-        data: { googleId: p.sub, emailVerifiedAt: user.emailVerifiedAt ?? new Date() },
+        data: {
+          [idField]: id.sub,
+          // L'adresse n'est confirmée que si le fournisseur l'a fournie et qu'elle correspond au compte
+          emailVerifiedAt: user.emailVerifiedAt ?? (email === user.email ? new Date() : undefined),
+          firstName: user.firstName ?? (id.firstName || undefined),
+          lastName: user.lastName ?? (id.lastName || undefined),
+        },
       });
     }
     if (user.deletedAt) throw new UnauthorizedException('Compte supprimé');
@@ -194,6 +263,26 @@ export class AuthService {
       // Deux onglets (ou l'app + le site) qui se rafraîchissent au même instant présentent le même jeton :
       // dans les 30 s qui suivent sa rotation, ce n'est pas un vol → nouvelle session, sans tout déconnecter.
       if (Date.now() - session.revokedAt.getTime() < REFRESH_REUSE_GRACE_MS) return this.issueTokens(session.user, meta);
+      // Réponse perdue : l'application installée (PWA) a été mise en veille pendant le renouvellement, le téléphone n'a
+      // jamais reçu le nouveau cookie. Si la session qui a remplacé ce jeton n'a JAMAIS servi depuis, et vient du même
+      // appareil, c'est le même utilisateur qui revient : on remplace cette session orpheline au lieu de tout déconnecter.
+      const orphan = await this.prisma.session.findFirst({
+        where: {
+          userId: session.userId,
+          revokedAt: null,
+          expiresAt: { gt: new Date() },
+          userAgent: session.userAgent,
+          createdAt: { gte: new Date(session.revokedAt.getTime() - 5_000), lte: new Date(session.revokedAt.getTime() + 5_000) },
+        },
+        orderBy: { createdAt: 'desc' },
+      });
+      if (orphan) {
+        const claimed = await this.prisma.session.updateMany({ where: { id: orphan.id, revokedAt: null }, data: { revokedAt: new Date() } });
+        if (claimed.count) {
+          this.logger.log(`Session de ${session.userId} reprise après une réponse perdue (appareil mis en veille)`);
+          return this.issueTokens(session.user, meta);
+        }
+      }
       // Réutilisation tardive d'un jeton déjà consommé : vol probable → on révoque toutes les sessions par précaution
       await this.prisma.session.updateMany({ where: { userId: session.userId, revokedAt: null }, data: { revokedAt: new Date() } });
       this.logger.warn(`Réutilisation de refresh token détectée pour ${session.userId}`);

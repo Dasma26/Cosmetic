@@ -117,6 +117,8 @@ export class ContentService {
       seo: s.seo,
       pushPublicKey: this.config.get<string>('VAPID_PUBLIC_KEY') ?? null,
       googleClientId: this.config.get<string>('GOOGLE_CLIENT_ID') ?? null,
+      // Le premier identifiant est le Services ID du site (les suivants servent à une éventuelle application iOS)
+      appleClientId: (this.config.get<string>('APPLE_CLIENT_ID') ?? '').split(',')[0]?.trim() || null,
       stripePublishableKey: this.config.get<string>('STRIPE_PUBLISHABLE_KEY') ?? null,
     };
     return this.localize(out, locale, tenant.locales);

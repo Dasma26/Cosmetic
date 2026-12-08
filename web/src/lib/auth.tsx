@@ -1,9 +1,10 @@
 'use client';
 
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
-import { api, getCartToken, onSessionChange, refreshSession, setAccessToken } from './api';
+import { api, getCartToken, onSessionChange, refreshOutcome, setAccessToken } from './api';
 import { useI18n } from './i18n';
+import { getPasskeyAssertion } from './passkey';
 import { useTheme } from './theme';
 import { ADMIN_ROLES, type AuthPayload, type Permission, type PublicUser } from './types';
 
@@ -29,6 +30,10 @@ interface AuthContext {
   can: (permission: Permission) => boolean;
   login: (email: string, password: string) => Promise<LoginResult>;
   loginWithGoogle: (idToken: string) => Promise<LoginResult>;
+  /** Apple n'envoie le prénom / nom qu'à la première autorisation : on les transmet alors */
+  loginWithApple: (idToken: string, name?: { firstName?: string; lastName?: string }) => Promise<LoginResult>;
+  /** Face ID / empreinte. `autofill` : depuis les suggestions du champ e-mail */
+  loginWithPasskey: (autofill?: boolean) => Promise<PublicUser>;
   verifyTwoFactor: (challengeToken: string, code: string) => Promise<PublicUser>;
   register: (input: RegisterInput) => Promise<PublicUser>;
   logout: () => Promise<void>;
@@ -62,16 +67,68 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     [adoptLocale, adoptPref],
   );
 
-  // Restauration de la session au chargement (cookie httpOnly → nouveau jeton d'accès)
+  // Session restée « en attente » parce que l'API était injoignable : on la reprend dès que possible
+  const pendingRestore = useRef(false);
+  const statusRef = useRef<Status>('loading');
+  statusRef.current = status;
+
+  // Restauration de la session au chargement (cookie httpOnly → nouveau jeton d'accès).
+  // API injoignable (hébergement qui se réveille, réseau pas encore revenu) : on patiente au lieu de déconnecter.
   useEffect(() => {
     let alive = true;
-    refreshSession().then((payload) => {
-      if (alive) applySession(payload);
-    });
+    (async () => {
+      for (let round = 0; round < 3 && alive; round++) {
+        const o = await refreshOutcome();
+        if (!alive) return;
+        if (o.kind === 'ok') return applySession(o.payload);
+        if (o.kind === 'rejected') return applySession(null);
+      }
+      // Toujours injoignable : affichage « invité » pour ne pas bloquer, reprise automatique au retour du réseau
+      if (alive) {
+        pendingRestore.current = true;
+        applySession(null);
+      }
+    })();
     return () => {
       alive = false;
     };
   }, [applySession]);
+
+  // Application installée (PWA) : au retour au premier plan après une pause, le jeton d'accès (15 min) a expiré
+  // et les données sont anciennes. On renouvelle la session en douceur puis on rafraîchit l'écran affiché.
+  useEffect(() => {
+    let hiddenAt = 0;
+    const resume = async (force = false) => {
+      const away = hiddenAt ? Date.now() - hiddenAt : 0;
+      if (!force && away < 4 * 60_000) return;
+      hiddenAt = 0;
+      if (statusRef.current === 'authenticated' || pendingRestore.current) {
+        const o = await refreshOutcome();
+        if (o.kind === 'ok') {
+          pendingRestore.current = false;
+          applySession(o.payload);
+        } else if (o.kind === 'rejected') {
+          pendingRestore.current = false;
+          if (statusRef.current === 'authenticated') applySession(null);
+        }
+        // injoignable : on ne touche à rien, la prochaine requête réessaiera
+      }
+      qc.invalidateQueries();
+    };
+    const onVisibility = () => {
+      if (document.visibilityState === 'hidden') hiddenAt = Date.now();
+      else void resume();
+    };
+    const onOnline = () => {
+      if (pendingRestore.current) void resume(true);
+    };
+    document.addEventListener('visibilitychange', onVisibility);
+    window.addEventListener('online', onOnline);
+    return () => {
+      document.removeEventListener('visibilitychange', onVisibility);
+      window.removeEventListener('online', onOnline);
+    };
+  }, [applySession, qc]);
 
   // Si un rafraîchissement automatique échoue en cours de route, on déconnecte proprement
   useEffect(() => {
@@ -105,6 +162,26 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       return { user: res.user! };
     },
     [applySession, locale],
+  );
+
+  const loginWithApple = useCallback<AuthContext['loginWithApple']>(
+    async (idToken, name) => {
+      const res = await api.post<{ user?: PublicUser; accessToken?: string; twoFactorRequired?: boolean; challengeToken?: string }>('/auth/apple', { idToken, cartToken: getCartToken() ?? undefined, locale, ...name });
+      if (res.twoFactorRequired && res.challengeToken) return { twoFactor: true, challengeToken: res.challengeToken };
+      applySession({ user: res.user!, accessToken: res.accessToken! });
+      return { user: res.user! };
+    },
+    [applySession, locale],
+  );
+
+  const loginWithPasskey = useCallback<AuthContext['loginWithPasskey']>(
+    async (autofill = false) => {
+      const { response, challengeToken } = await getPasskeyAssertion(autofill);
+      const res = await api.post<AuthPayload>('/auth/passkey/login', { challengeToken, response, cartToken: getCartToken() ?? undefined });
+      applySession(res);
+      return res.user;
+    },
+    [applySession],
   );
 
   const verifyTwoFactor = useCallback<AuthContext['verifyTwoFactor']>(
@@ -155,13 +232,15 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       can: (permission) => !!user && (role === 'SUPER_ADMIN' || role === 'ADMIN' || (role === 'STAFF' && user.permissions.includes(permission))),
       login,
       loginWithGoogle,
+      loginWithApple,
+      loginWithPasskey,
       verifyTwoFactor,
       register,
       logout,
       setUser: setUserState,
       reload,
     };
-  }, [status, user, login, loginWithGoogle, verifyTwoFactor, register, logout, reload]);
+  }, [status, user, login, loginWithGoogle, loginWithApple, loginWithPasskey, verifyTwoFactor, register, logout, reload]);
 
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }

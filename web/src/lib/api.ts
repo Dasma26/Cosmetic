@@ -68,31 +68,70 @@ function baseHeaders(json = true): Record<string, string> {
   return h;
 }
 
-let refreshing: Promise<AuthPayload | null> | null = null;
+/**
+ * Résultat d'un renouvellement de session :
+ *  - ok          : nouveau jeton d'accès ;
+ *  - rejected    : l'API refuse (cookie absent, expiré, révoqué) → vraie déconnexion ;
+ *  - unavailable : API injoignable (réveil de l'hébergement, réseau du téléphone pas encore revenu après une
+ *                  mise en veille, trop de requêtes…) → on garde la session, on réessaiera plus tard.
+ * Distinguer les deux derniers cas évite de déconnecter l'application installée à chaque retour au premier plan.
+ */
+export type RefreshOutcome = { kind: 'ok'; payload: AuthPayload } | { kind: 'rejected' } | { kind: 'unavailable' };
 
-/** Restaure ou renouvelle la session à partir du cookie. Appels simultanés = une seule requête. */
-export function refreshSession(): Promise<AuthPayload | null> {
+let refreshing: Promise<RefreshOutcome> | null = null;
+const sleep = (ms: number) => new Promise<void>((r) => setTimeout(r, ms));
+
+/** Attend le retour du réseau (au plus `ms`) : inutile de frapper l'API pendant que le téléphone se reconnecte */
+function waitOnline(ms: number): Promise<void> {
+  if (typeof navigator === 'undefined' || navigator.onLine !== false) return sleep(ms);
+  return new Promise((resolve) => {
+    const done = () => {
+      window.removeEventListener('online', done);
+      clearTimeout(timer);
+      resolve();
+    };
+    const timer = setTimeout(done, ms);
+    window.addEventListener('online', done, { once: true });
+  });
+}
+
+/** Renouvelle la session à partir du cookie. Appels simultanés = une seule requête (l'API refuse un jeton présenté deux fois). */
+export function refreshOutcome(): Promise<RefreshOutcome> {
   if (!refreshing) {
-    refreshing = (async () => {
-      try {
-        const headers = baseHeaders();
-        delete headers.Authorization;
-        const res = await fetch('/api/auth/refresh', { method: 'POST', credentials: 'include', headers, body: '{}' });
-        if (!res.ok) {
-          accessToken = null;
-          return null;
+    refreshing = (async (): Promise<RefreshOutcome> => {
+      const waits = [1000, 2500, 5000, 8000];
+      for (let attempt = 0; ; attempt++) {
+        try {
+          const headers = baseHeaders();
+          delete headers.Authorization;
+          const res = await fetch('/api/auth/refresh', { method: 'POST', credentials: 'include', headers, body: '{}', cache: 'no-store' });
+          if (res.ok) {
+            const data = (await res.json()) as AuthPayload;
+            accessToken = data.accessToken;
+            return { kind: 'ok', payload: data };
+          }
+          // 401/403/400 : refus définitif. 408, 429 et 5xx : passagers (API qui se réveille, limite de débit…)
+          if (res.status < 500 && res.status !== 408 && res.status !== 429) {
+            accessToken = null;
+            return { kind: 'rejected' };
+          }
+        } catch {
+          /* réseau indisponible : on réessaie */
         }
-        const data = (await res.json()) as AuthPayload;
-        accessToken = data.accessToken;
-        return data;
-      } catch {
-        return null;
+        if (attempt >= waits.length) return { kind: 'unavailable' };
+        await waitOnline(waits[attempt]);
       }
     })().finally(() => {
       refreshing = null;
     });
   }
   return refreshing;
+}
+
+/** Compatibilité : la session renouvelée, ou null (refusée ou API injoignable) */
+export async function refreshSession(): Promise<AuthPayload | null> {
+  const o = await refreshOutcome();
+  return o.kind === 'ok' ? o.payload : null;
 }
 
 export function qs(params?: Record<string, unknown>): string {
@@ -124,6 +163,8 @@ interface Options {
   signal?: AbortSignal;
 }
 
+const SIGN_IN_PATHS = /^\/auth\/(login|refresh|google|apple|2fa\/verify|passkey\/login)/;
+
 async function exec(method: string, path: string, opts: Options, retry: boolean): Promise<Response> {
   const isForm = !!opts.form;
   const base = isForm && UPLOAD_URL ? UPLOAD_URL : '/api';
@@ -149,10 +190,15 @@ async function exec(method: string, path: string, opts: Options, retry: boolean)
     await new Promise((r) => setTimeout(r, waits[attempt]));
   }
   if (!res) throw new Error('Réponse indisponible');
-  if (res.status === 401 && retry && !path.startsWith('/auth/login') && !path.startsWith('/auth/refresh')) {
-    const session = await refreshSession();
-    sessionListener?.(session);
-    if (session) return exec(method, path, opts, false);
+  // Un 401 d'une route de CONNEXION (mot de passe, code, Google, Apple, passkey) est un refus d'identifiants, pas une session expirée
+  if (res.status === 401 && retry && !SIGN_IN_PATHS.test(path)) {
+    const outcome = await refreshOutcome();
+    if (outcome.kind === 'ok') {
+      sessionListener?.(outcome.payload);
+      return exec(method, path, opts, false);
+    }
+    // Déconnexion seulement si l'API refuse vraiment la session ; injoignable → l'erreur s'affiche et on réessaiera
+    if (outcome.kind === 'rejected') sessionListener?.(null);
   }
   return res;
 }

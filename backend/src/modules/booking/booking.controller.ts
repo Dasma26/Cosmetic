@@ -17,7 +17,9 @@ import {
   AdminMoveDto,
   AdminStatusDto,
   AgendaQuery,
+  AppointmentHistoryQuery,
   AppointmentNotesDto,
+  OnSitePaymentDto,
   CancelAppointmentDto,
   CreateAppointmentDto,
   DayQuery,
@@ -187,6 +189,19 @@ export class AdminAgendaController {
     return this.booking.todaySummary(tenantId);
   }
 
+  /** Historique de tous les rendez-vous (liste, filtres, totaux encaissés) */
+  @Get('history')
+  history(@TenantId() tenantId: string, @Query() q: AppointmentHistoryQuery) {
+    return this.booking.history(tenantId, q);
+  }
+
+  @Get('history/export.csv')
+  @Header('Content-Type', 'text/csv; charset=utf-8')
+  @Header('Content-Disposition', 'attachment; filename="rendez-vous.csv"')
+  exportHistory(@TenantId() tenantId: string, @Query() q: AppointmentHistoryQuery) {
+    return this.booking.exportHistoryCsv(tenantId, q);
+  }
+
   @Get('appointments/:id')
   get(@TenantId() tenantId: string, @Param('id') id: string) {
     return this.booking.adminGet(tenantId, id);
@@ -227,10 +242,15 @@ export class AdminAgendaController {
     return this.booking.adminRefund(tenantId, id, dto.amountCents);
   }
 
-
   @Patch('appointments/:id/status')
   status(@TenantId() tenantId: string, @Param('id') id: string, @Body() dto: AdminStatusDto) {
-    return this.booking.setStatus(tenantId, id, dto.status);
+    return this.booking.setStatus(tenantId, id, dto.status, { collectedCents: dto.collectedCents, method: dto.method });
+  }
+
+  /** Correction du montant encaissé au salon (prestation déjà réalisée) */
+  @Patch('appointments/:id/on-site-payment')
+  onSitePayment(@TenantId() tenantId: string, @Param('id') id: string, @Body() dto: OnSitePaymentDto) {
+    return this.booking.setOnSitePayment(tenantId, id, dto.collectedCents, dto.method);
   }
 
   @Patch('appointments/:id/notes')

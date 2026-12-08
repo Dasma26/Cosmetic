@@ -166,8 +166,23 @@ export class AdminMoveDto {
   @IsOptional() @IsBoolean() notifyCustomer?: boolean;
 }
 
+export const ON_SITE_METHODS = ['CASH', 'CARD', 'TRANSFER', 'OTHER'] as const;
+
 export class AdminStatusDto {
   @IsIn(['CONFIRMED', 'COMPLETED', 'NO_SHOW']) status!: 'CONFIRMED' | 'COMPLETED' | 'NO_SHOW';
+  /** « Réalisé » : montant encaissé au salon (par défaut : le solde restant) */
+  @IsOptional() @IsInt() @Min(0) @Max(10_000_000) collectedCents?: number;
+  @IsOptional() @IsIn(ON_SITE_METHODS) method?: (typeof ON_SITE_METHODS)[number];
+}
+
+export class OnSitePaymentDto {
+  @IsInt() @Min(0) @Max(10_000_000) collectedCents!: number;
+  @IsOptional() @IsIn(ON_SITE_METHODS) method?: (typeof ON_SITE_METHODS)[number];
+}
+
+export class AppointmentHistoryQuery extends AgendaQuery {
+  @IsOptional() @IsIn(['all', 'upcoming', 'to-close', 'done', 'cancelled']) view?: 'all' | 'upcoming' | 'to-close' | 'done' | 'cancelled';
+  @IsOptional() @IsString() serviceId?: string;
 }
 
 export class AdminDeclineDto {

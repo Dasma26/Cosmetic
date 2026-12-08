@@ -30,17 +30,31 @@ export class AdminUsersService {
     };
   }
 
-  /** Dépenses et nombre de commandes payées, regroupés par cliente */
+  /** Dépenses (boutique + rendez-vous, nettes des remboursements) et nombre de commandes payées, par cliente */
   private async orderStats(tenantId: string, userIds: string[]) {
-    if (!userIds.length) return new Map<string, { orders: number; spentCents: number; lastOrderAt: Date | null }>();
-    const rows = await this.prisma.order.groupBy({
-      by: ['userId'],
-      where: { tenantId, userId: { in: userIds }, status: { in: [...PAID_STATUSES] } },
-      _count: { _all: true },
-      _sum: { totalCents: true, refundedCents: true },
-      _max: { createdAt: true },
-    });
-    return new Map(rows.map((r) => [r.userId!, { orders: r._count._all, spentCents: (r._sum.totalCents ?? 0) - (r._sum.refundedCents ?? 0), lastOrderAt: r._max.createdAt }]));
+    const stats = new Map<string, { orders: number; spentCents: number; lastOrderAt: Date | null }>();
+    if (!userIds.length) return stats;
+    const [rows, appts] = await Promise.all([
+      this.prisma.order.groupBy({
+        by: ['userId'],
+        where: { tenantId, userId: { in: userIds }, status: { in: [...PAID_STATUSES] } },
+        _count: { _all: true },
+        _sum: { totalCents: true, refundedCents: true },
+        _max: { createdAt: true },
+      }),
+      this.prisma.appointment.groupBy({
+        by: ['userId'],
+        where: { tenantId, userId: { in: userIds }, OR: [{ depositPaidCents: { gt: 0 } }, { onSitePaidCents: { gt: 0 } }] },
+        _sum: { depositPaidCents: true, depositRefundedCents: true, onSitePaidCents: true },
+      }),
+    ]);
+    for (const r of rows) stats.set(r.userId!, { orders: r._count._all, spentCents: (r._sum.totalCents ?? 0) - (r._sum.refundedCents ?? 0), lastOrderAt: r._max.createdAt });
+    for (const a of appts) {
+      const cents = (a._sum.depositPaidCents ?? 0) - (a._sum.depositRefundedCents ?? 0) + (a._sum.onSitePaidCents ?? 0);
+      const cur = stats.get(a.userId!) ?? { orders: 0, spentCents: 0, lastOrderAt: null };
+      stats.set(a.userId!, { ...cur, spentCents: cur.spentCents + cents });
+    }
+    return stats;
   }
 
   async listCustomers(tenantId: string, q: CustomerQuery) {
@@ -92,7 +106,7 @@ export class AdminUsersService {
     const [addresses, orders, appointments, reviews, stats] = await Promise.all([
       this.prisma.address.findMany({ where: { userId: id }, orderBy: { createdAt: 'asc' } }),
       this.prisma.order.findMany({ where: { tenantId, userId: id }, orderBy: { createdAt: 'desc' }, take: 50, select: { id: true, number: true, status: true, paymentStatus: true, totalCents: true, createdAt: true } }),
-      this.prisma.appointment.findMany({ where: { tenantId, userId: id }, orderBy: { startAt: 'desc' }, take: 50, include: { service: { select: { name: true } } } }),
+      this.prisma.appointment.findMany({ where: { tenantId, userId: id, status: { not: 'PENDING_PAYMENT' } }, orderBy: { startAt: 'desc' }, take: 50, include: { service: { select: { name: true } } } }),
       this.prisma.review.count({ where: { tenantId, userId: id } }),
       this.orderStats(tenantId, [id]),
     ]);
@@ -109,7 +123,7 @@ export class AdminUsersService {
       loyaltyPoints: user.loyaltyPoints,
       addresses,
       orders,
-      appointments: appointments.map((a) => ({ id: a.id, number: a.number, startAt: a.startAt, status: a.status, priceCents: a.priceCents, service: a.service })),
+      appointments: appointments.map((a) => ({ id: a.id, number: a.number, startAt: a.startAt, status: a.status, priceCents: a.priceCents, collectedCents: Math.max(0, a.depositPaidCents - a.depositRefundedCents) + a.onSitePaidCents, service: a.service })),
       appointmentSummary,
       reviewsCount: reviews,
     };
@@ -143,7 +157,7 @@ export class AdminUsersService {
 
   async listTeam(tenantId: string) {
     const rows = await this.prisma.user.findMany({ where: { tenantId, role: { in: ['ADMIN', 'STAFF'] } }, orderBy: [{ role: 'asc' }, { createdAt: 'asc' }] });
-    return rows.map((u) => ({ ...toPublicUser(u), active: !u.deletedAt, invitationPending: !u.passwordHash && !u.googleId }));
+    return rows.map((u) => ({ ...toPublicUser(u), active: !u.deletedAt, invitationPending: !u.passwordHash && !u.googleId && !u.appleId }));
   }
 
   permissions() {

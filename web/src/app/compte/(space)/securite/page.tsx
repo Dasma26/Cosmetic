@@ -5,8 +5,9 @@ import { useRouter } from 'next/navigation';
 import { Download, Trash2 } from 'lucide-react';
 import { api, downloadFile } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { forgetRememberedLogin } from '@/lib/passkey';
 import { useI18n } from '@/lib/i18n';
-import { PasswordSection, SessionsSection, TwoFactorSection } from '@/components/shared/security-panels';
+import { PasskeysSection, PasswordSection, SessionsSection, TwoFactorSection } from '@/components/shared/security-panels';
 import { Button } from '@/components/ui/button';
 import { Field, Input, PasswordInput } from '@/components/ui/form';
 import { PageHeader, Section } from '@/components/ui/layout-bits';
@@ -40,6 +41,7 @@ export default function SecurityPage() {
     setDeleting(true);
     try {
       await api.post('/account/delete', { password: user?.hasPassword ? password : undefined });
+      forgetRememberedLogin('customer'); // le compte n'existe plus : on ne le propose plus sur cet appareil
       await logout();
       router.replace('/connexion');
     } catch (e) {
@@ -52,6 +54,7 @@ export default function SecurityPage() {
     <>
       <PageHeader title={t('Sécurité & données', 'Security & data')} description={t('Protégez votre compte et gardez la maîtrise de vos données.', 'Protect your account and stay in control of your data.')} />
       <div className="space-y-6">
+        <PasskeysSection />
         <PasswordSection />
         <TwoFactorSection />
         <SessionsSection loginPath="/connexion" />

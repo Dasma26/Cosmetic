@@ -81,3 +81,7 @@ export const PERMISSION_LABELS = (t: T): Record<string, string> => ({
   settings: t('Réglages', 'Settings'),
   reports: t('Tableau de bord', 'Dashboard'),
 });
+
+/** Moyen d'encaissement au salon */
+export const onSiteMethodLabel = (m: string | null | undefined, t: T): string =>
+  m === 'CASH' ? t('Espèces', 'Cash') : m === 'CARD' ? t('Carte', 'Card') : m === 'TRANSFER' ? t('Virement', 'Transfer') : t('Autre', 'Other');

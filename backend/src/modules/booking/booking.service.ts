@@ -4,17 +4,21 @@ import { Prisma, Tenant } from '@prisma/client';
 import { DateTime } from 'luxon';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { AuthUser } from '../../common/types';
-import { nextNumber, paged, paginate, t } from '../../common/utils';
+import { nextNumber, paged, paginate, t, toCsv } from '../../common/utils';
 import { NotificationsService } from '../notifications/notifications.service';
 import { StripeService } from '../payments/stripe.service';
 import { TenantsService } from '../tenants/tenants.service';
 import { AvailabilityService } from './availability.service';
-import type { AdminCancelAppointmentDto, AdminCreateAppointmentDto, AdminMoveDto, AgendaQuery, CreateAppointmentDto } from './booking.dto';
+import type { AdminCancelAppointmentDto, AdminCreateAppointmentDto, AdminMoveDto, AgendaQuery, AppointmentHistoryQuery, CreateAppointmentDto } from './booking.dto';
 import { buildIcs, googleCalendarUrl, icsToken } from './ics.util';
 import { paymentModeOf, ServicesService } from './services.service';
 
 const INCLUDE = { service: true } satisfies Prisma.AppointmentInclude;
 type AppointmentFull = Prisma.AppointmentGetPayload<{ include: typeof INCLUDE }>;
+const HISTORY_VIEWS = ['all', 'upcoming', 'to-close', 'done', 'cancelled'] as const;
+type HistoryView = (typeof HISTORY_VIEWS)[number];
+const STATUS_FR: Record<string, string> = { PENDING_PAYMENT: 'Paiement en attente', PENDING: 'A valider', CONFIRMED: 'Confirme', COMPLETED: 'Realise', CANCELLED: 'Annule', NO_SHOW: 'Absence' };
+const METHOD_FR: Record<string, string> = { CASH: 'Especes', CARD: 'Carte', TRANSFER: 'Virement', OTHER: 'Autre' };
 
 const OPEN_STATUSES = ['PENDING_PAYMENT', 'PENDING', 'CONFIRMED'];
 
@@ -180,7 +184,7 @@ export class BookingService {
     if (a.status === 'PENDING_PAYMENT') {
       const claim = await this.prisma.appointment.updateMany({
         where: { id: a.id, status: 'PENDING_PAYMENT' },
-        data: { status: nextStatus, depositPaidCents: a.depositCents, holdExpiresAt: null, stripePaymentIntentId: paymentIntentId ?? a.stripePaymentIntentId },
+        data: { status: nextStatus, depositPaidCents: a.depositCents, depositPaidAt: new Date(), holdExpiresAt: null, stripePaymentIntentId: paymentIntentId ?? a.stripePaymentIntentId },
       });
       if (claim.count) await this.afterBooked(a.id);
       return;
@@ -193,12 +197,12 @@ export class BookingService {
         if (!(await this.availability.assertSlotFree(tx, tenant, a.startAt, dims, a.id))) return false;
         await tx.appointment.update({
           where: { id: a.id },
-          data: { status: nextStatus, cancelledAt: null, cancelReason: null, depositPaidCents: a.depositCents, holdExpiresAt: null, stripePaymentIntentId: paymentIntentId ?? a.stripePaymentIntentId },
+          data: { status: nextStatus, cancelledAt: null, cancelReason: null, depositPaidCents: a.depositCents, depositPaidAt: new Date(), holdExpiresAt: null, stripePaymentIntentId: paymentIntentId ?? a.stripePaymentIntentId },
         });
         return true;
       });
       if (reinstated) return this.afterBooked(a.id);
-      await this.prisma.appointment.update({ where: { id: a.id }, data: { depositPaidCents: a.depositCents, stripePaymentIntentId: paymentIntentId ?? a.stripePaymentIntentId } });
+      await this.prisma.appointment.update({ where: { id: a.id }, data: { depositPaidCents: a.depositCents, depositPaidAt: new Date(), stripePaymentIntentId: paymentIntentId ?? a.stripePaymentIntentId } });
       const refunded = await this.refundDeposit(a.id);
       await this.notifyCustomer(a, 'appointment.cancelled', { refundCents: refunded });
     }
@@ -207,7 +211,7 @@ export class BookingService {
   private async afterBooked(appointmentId: string) {
     const a = await this.prisma.appointment.findUniqueOrThrow({ where: { id: appointmentId }, include: INCLUDE });
     await this.notifyCustomer(a, a.status === 'CONFIRMED' ? 'appointment.confirmed' : 'appointment.requested');
-    await this.notifications.notifyAdmins(a.tenantId, 'admin.appointment.new', { appointment: this.templateAppointment(a), needsApproval: a.status === 'PENDING' }, { url: `/admin/agenda?rdv=${a.id}` });
+    await this.notifications.notifyAdmins(a.tenantId, 'admin.appointment.new', { appointment: this.templateAppointment(a), needsApproval: a.status === 'PENDING' }, { url: `/admin/agenda?open=${a.id}` });
   }
 
   // ═══════════════════════════ Annulation, report ═════════════════════════════
@@ -252,7 +256,7 @@ export class BookingService {
     await this.move(tenant, a, new Date(startAtIso), { strict: true });
     const fresh = await this.prisma.appointment.findUniqueOrThrow({ where: { id }, include: INCLUDE });
     await this.notifyCustomer(fresh, 'appointment.rescheduled');
-    await this.notifications.notifyAdmins(tenant.id, 'admin.appointment.moved', { appointment: this.templateAppointment(fresh) }, { url: `/admin/agenda?rdv=${id}` });
+    await this.notifications.notifyAdmins(tenant.id, 'admin.appointment.moved', { appointment: this.templateAppointment(fresh) }, { url: `/admin/agenda?open=${id}` });
     return this.presentOne(id);
   }
 
@@ -305,7 +309,7 @@ export class BookingService {
       await this.notifyCustomer(fresh, opts.declined ? 'appointment.declined' : 'appointment.cancelled', { reason: opts.reason, refundCents: refunded });
     }
     if (opts.by === 'CUSTOMER') {
-      await this.notifications.notifyAdmins(a.tenantId, 'admin.appointment.cancelled', { appointment: this.templateAppointment(fresh) }, { url: `/admin/agenda?rdv=${a.id}` });
+      await this.notifications.notifyAdmins(a.tenantId, 'admin.appointment.cancelled', { appointment: this.templateAppointment(fresh) }, { url: `/admin/agenda?open=${a.id}` });
     }
     await this.notifyWaitlist(a.tenantId, a.serviceId, a.startAt);
   }
@@ -363,7 +367,7 @@ export class BookingService {
 
   /** Alerte « paiement » à l'équipe (e-mail + notification) */
   private async alertAdmins(a: { id: string; tenantId: string }, title: string, message: string, amountCents?: number) {
-    await this.notifications.notifyAdmins(a.tenantId, 'admin.payment.alert', { title, message, amountCents }, { url: `/admin/agenda?rdv=${a.id}` });
+    await this.notifications.notifyAdmins(a.tenantId, 'admin.payment.alert', { title, message, amountCents }, { url: `/admin/agenda?open=${a.id}` });
   }
 
   /** Libère les créneaux dont l'acompte n'a pas été réglé à temps (tâche planifiée) */
@@ -464,6 +468,73 @@ export class BookingService {
     const tenant = await this.tenants.getById(tenantId);
     const settings = await this.tenants.getSettings(tenantId);
     return rows.map((a) => this.present(a, tenant, settings, true));
+  }
+
+  /** Historique complet : liste paginée, compteurs par vue et totaux encaissés sur la sélection */
+  async history(tenantId: string, q: AppointmentHistoryQuery) {
+    const p = paginate(q.page, q.pageSize ?? 25);
+    const view = q.view ?? 'all';
+    const where = this.historyWhere(tenantId, q, view);
+    const [rows, total, sums, counts] = await Promise.all([
+      this.prisma.appointment.findMany({ where, include: INCLUDE, orderBy: { startAt: view === 'upcoming' ? 'asc' : 'desc' }, skip: p.skip, take: p.take }),
+      this.prisma.appointment.count({ where }),
+      this.prisma.appointment.aggregate({ where, _sum: { priceCents: true, depositPaidCents: true, depositRefundedCents: true, onSitePaidCents: true } }),
+      Promise.all(HISTORY_VIEWS.map(async (v) => [v, await this.prisma.appointment.count({ where: this.historyWhere(tenantId, q, v) })] as const)),
+    ]);
+    const tenant = await this.tenants.getById(tenantId);
+    const settings = await this.tenants.getSettings(tenantId);
+    const online = (sums._sum.depositPaidCents ?? 0) - (sums._sum.depositRefundedCents ?? 0);
+    const onSite = sums._sum.onSitePaidCents ?? 0;
+    return {
+      ...paged(rows.map((a) => this.present(a, tenant, settings, true)), total, p.page, p.pageSize),
+      viewCounts: Object.fromEntries(counts),
+      totals: { priceCents: sums._sum.priceCents ?? 0, onlineCents: online, refundedCents: sums._sum.depositRefundedCents ?? 0, onSiteCents: onSite, collectedCents: online + onSite },
+    };
+  }
+
+  async exportHistoryCsv(tenantId: string, q: AppointmentHistoryQuery) {
+    const rows = await this.prisma.appointment.findMany({ where: this.historyWhere(tenantId, q, q.view ?? 'all'), include: INCLUDE, orderBy: { startAt: 'desc' }, take: 10_000 });
+    const tenant = await this.tenants.getById(tenantId);
+    const fmt = (d: Date | null) => (d ? DateTime.fromJSDate(d, { zone: tenant.timezone }).toFormat('dd/MM/yyyy HH:mm') : '');
+    const eur = (c: number) => (c / 100).toFixed(2).replace('.', ',');
+    return toCsv(
+      rows.map((a) => ({
+        Numero: a.number,
+        Date: fmt(a.startAt),
+        Prestation: t(a.service.name, 'fr'),
+        Cliente: a.customerName,
+        Email: a.customerEmail,
+        Telephone: a.customerPhone ?? '',
+        Statut: STATUS_FR[a.status] ?? a.status,
+        Origine: a.source,
+        'Prix (EUR)': eur(a.priceCents),
+        'Paye en ligne (EUR)': eur(a.depositPaidCents),
+        'Paye en ligne le': fmt(a.depositPaidAt),
+        'Rembourse (EUR)': eur(a.depositRefundedCents),
+        'Encaisse au salon (EUR)': eur(a.onSitePaidCents),
+        'Moyen au salon': a.onSiteMethod ? METHOD_FR[a.onSiteMethod] ?? a.onSiteMethod : '',
+        'Total encaisse (EUR)': eur(this.collectedOf(a)),
+        'Reste a payer (EUR)': eur(this.balanceOf(a)),
+        Realise_le: fmt(a.completedAt),
+        Annule_le: fmt(a.cancelledAt),
+        Motif: a.cancelReason ?? '',
+      })),
+    );
+  }
+
+  private historyWhere(tenantId: string, q: AppointmentHistoryQuery, view: HistoryView): Prisma.AppointmentWhereInput {
+    const now = new Date();
+    const and: Prisma.AppointmentWhereInput[] = [{ tenantId }];
+    if (q.from || q.to) and.push({ startAt: { ...(q.from ? { gte: new Date(q.from) } : {}), ...(q.to ? { lte: new Date(q.to) } : {}) } });
+    if (q.userId) and.push({ userId: q.userId });
+    if (q.serviceId) and.push({ serviceId: q.serviceId });
+    if (q.q) and.push({ OR: [{ customerName: { contains: q.q, mode: 'insensitive' } }, { customerEmail: { contains: q.q, mode: 'insensitive' } }, { customerPhone: { contains: q.q } }, { number: { contains: q.q, mode: 'insensitive' } }] });
+    if (view === 'upcoming') and.push({ status: { in: ['PENDING', 'CONFIRMED'] }, endAt: { gte: now } });
+    else if (view === 'to-close') and.push({ status: { in: ['PENDING', 'CONFIRMED'] }, endAt: { lt: now } });
+    else if (view === 'done') and.push({ status: { in: ['COMPLETED', 'NO_SHOW'] } });
+    else if (view === 'cancelled') and.push({ status: 'CANCELLED' });
+    else and.push({ status: { not: 'PENDING_PAYMENT' } });
+    return { AND: and };
   }
 
   /** Cartes du tableau de bord : aujourd'hui, à valider, à venir */
@@ -575,12 +646,33 @@ export class BookingService {
     return this.adminGet(tenantId, id);
   }
 
-  async setStatus(tenantId: string, id: string, status: 'CONFIRMED' | 'COMPLETED' | 'NO_SHOW') {
+  async setStatus(tenantId: string, id: string, status: 'CONFIRMED' | 'COMPLETED' | 'NO_SHOW', payment?: { collectedCents?: number; method?: string }) {
     if (status === 'CONFIRMED') return this.confirm(tenantId, id);
     const a = await this.prisma.appointment.findFirst({ where: { id, tenantId } });
     if (!a) throw new NotFoundException('Rendez-vous introuvable');
     if (!['PENDING', 'CONFIRMED'].includes(a.status)) throw new BadRequestException('Statut non modifiable');
-    await this.prisma.appointment.update({ where: { id }, data: { status } });
+    // Réalisé : on enregistre ce qui a été encaissé au salon (par défaut, le solde restant) pour le chiffre d'affaires
+    const collected = status === 'COMPLETED' ? Math.max(0, payment?.collectedCents ?? this.balanceOf(a)) : 0;
+    const res = await this.prisma.appointment.updateMany({
+      where: { id, status: a.status },
+      data:
+        status === 'COMPLETED'
+          ? { status, completedAt: new Date(), onSitePaidCents: collected, onSiteMethod: collected > 0 ? payment?.method ?? 'OTHER' : null }
+          : { status },
+    });
+    if (!res.count) throw new ConflictException('Ce rendez-vous vient d’être modifié. Actualisez la page.');
+    return this.adminGet(tenantId, id);
+  }
+
+  /** Correction de l'encaissement au salon d'une prestation déjà réalisée */
+  async setOnSitePayment(tenantId: string, id: string, collectedCents: number, method?: string) {
+    const a = await this.prisma.appointment.findFirst({ where: { id, tenantId } });
+    if (!a) throw new NotFoundException('Rendez-vous introuvable');
+    if (a.status !== 'COMPLETED') throw new BadRequestException('Seule une prestation réalisée peut avoir un encaissement au salon');
+    await this.prisma.appointment.update({
+      where: { id },
+      data: { onSitePaidCents: collectedCents, onSiteMethod: collectedCents > 0 ? method ?? a.onSiteMethod ?? 'OTHER' : null },
+    });
     return this.adminGet(tenantId, id);
   }
 
@@ -655,7 +747,7 @@ export class BookingService {
       depositCents: a.depositCents,
       depositPaidCents: a.depositPaidCents,
       depositRefundedCents: a.depositRefundedCents,
-      balanceCents: Math.max(0, a.priceCents - (a.depositPaidCents - a.depositRefundedCents)),
+      balanceCents: this.balanceOf(a),
       paymentMode: paymentModeOf(a.priceCents, a.depositCents),
       customerName: a.customerName,
       customerEmail: a.customerEmail,
@@ -673,8 +765,28 @@ export class BookingService {
       canReschedule: open && Date.now() <= cancelDeadline.getTime(),
       googleCalendarUrl: googleCalendarUrl(event),
       icsUrl: this.icsUrl(a),
-      ...(admin ? { adminNotes: a.adminNotes, locale: a.locale } : {}),
+      ...(admin
+        ? {
+            adminNotes: a.adminNotes,
+            locale: a.locale,
+            depositPaidAt: a.depositPaidAt,
+            onSitePaidCents: a.onSitePaidCents,
+            onSiteMethod: a.onSiteMethod,
+            completedAt: a.completedAt,
+            collectedCents: this.collectedOf(a),
+          }
+        : {}),
     };
+  }
+
+  /** Ce qui reste à régler : prix − payé en ligne (net des remboursements) − encaissé au salon */
+  private balanceOf(a: { priceCents: number; depositPaidCents: number; depositRefundedCents: number; onSitePaidCents: number }) {
+    return Math.max(0, a.priceCents - (a.depositPaidCents - a.depositRefundedCents) - a.onSitePaidCents);
+  }
+
+  /** Total réellement encaissé pour ce rendez-vous (en ligne net + salon) */
+  private collectedOf(a: { depositPaidCents: number; depositRefundedCents: number; onSitePaidCents: number }) {
+    return Math.max(0, a.depositPaidCents - a.depositRefundedCents) + a.onSitePaidCents;
   }
 
   /** Données communes aux modèles d'e-mail et de push */
@@ -695,8 +807,8 @@ export class BookingService {
       depositPaidCents: a.depositPaidCents,
       priceCents: a.priceCents,
       paymentMode: paymentModeOf(a.priceCents, a.depositCents),
-      balanceCents: Math.max(0, a.priceCents - (a.depositPaidCents - a.depositRefundedCents)),
-      isFullyPaid: a.priceCents > 0 && a.depositPaidCents - a.depositRefundedCents >= a.priceCents,
+      balanceCents: this.balanceOf(a),
+      isFullyPaid: a.priceCents > 0 && this.balanceOf(a) === 0,
     };
   }
 

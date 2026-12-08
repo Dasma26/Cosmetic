@@ -33,7 +33,7 @@ function loadGsi(): Promise<void> {
   return loader;
 }
 
-/** Bouton « Continuer avec Google » (Google Identity Services). Masqué si la boutique n'a pas d'identifiant Google. */
+/** Bouton « Continuer avec Google » (Google Identity Services). Masqué si la boutique n'a pas d'identifiant Google. Le séparateur « ou » est géré par la page. */
 export function GoogleButton({ onToken, disabled, text = 'continue_with' }: { onToken: (idToken: string) => void | Promise<void>; disabled?: boolean; text?: 'continue_with' | 'signin_with' | 'signup_with' }) {
   const { site, resolved } = useTheme();
   const { locale, t } = useI18n();
@@ -69,14 +69,5 @@ export function GoogleButton({ onToken, disabled, text = 'continue_with' }: { on
   }, [clientId, resolved, locale, text]);
 
   if (!clientId || failed) return failed ? <p className="text-center text-xs text-muted">{t('Connexion Google indisponible.', 'Google sign-in unavailable.')}</p> : null;
-  return (
-    <div className="space-y-4" aria-disabled={disabled}>
-      <div className="flex items-center gap-3 text-xs uppercase tracking-wider text-muted">
-        <span className="h-px flex-1 bg-line" />
-        {t('ou', 'or')}
-        <span className="h-px flex-1 bg-line" />
-      </div>
-      <div ref={box} className={`flex min-h-11 justify-center ${disabled ? 'pointer-events-none opacity-60' : ''}`} />
-    </div>
-  );
+  return <div ref={box} aria-disabled={disabled} className={`flex min-h-11 justify-center ${disabled ? 'pointer-events-none opacity-60' : ''}`} />;
 }

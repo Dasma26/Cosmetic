@@ -1,8 +1,14 @@
 /** @type {import('next').NextConfig} */
 const API_URL = (process.env.API_URL || 'http://localhost:4000').replace(/\/$/, '');
 
+// Identifiant de version : change à chaque déploiement Vercel. Une application installée (PWA) restée ouverte
+// plusieurs jours le compare à celui du serveur pour se mettre à jour au bon moment, au lieu de planter
+// en demandant des fichiers qui n'existent plus.
+const BUILD_ID = process.env.VERCEL_GIT_COMMIT_SHA || process.env.VERCEL_DEPLOYMENT_ID || String(Date.now());
+
 const nextConfig = {
   reactStrictMode: true,
+  env: { NEXT_PUBLIC_BUILD_ID: BUILD_ID },
   poweredByHeader: false,
   images: { unoptimized: true },
   // Le navigateur parle toujours à /api/* (même origine) : le cookie httpOnly de rafraîchissement

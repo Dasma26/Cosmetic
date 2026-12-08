@@ -5,7 +5,7 @@ import { useRouter } from 'next/navigation';
 import { useEffect, useMemo, useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
-import { FileQuestion, HelpCircle, ImageIcon, Mail, MapPin, Phone } from 'lucide-react';
+import { FileQuestion, HelpCircle, ImageIcon, Mail, MapPin, Navigation, Phone } from 'lucide-react';
 import { api } from '@/lib/api';
 import { cx } from '@/lib/format';
 import { useI18n } from '@/lib/i18n';
@@ -17,6 +17,7 @@ import { ContactForm, FaqAccordion, GalleryGrid } from './parts';
 import { SocialLinks } from './social-links';
 import { publicSocials } from '@/lib/socials';
 import { usePageMeta } from './use-page-meta';
+import { directionsUrl, mapsEmbedUrl, mapsUrl } from '@/lib/maps';
 
 function Hero({ title, text }: { title: string; text?: string }) {
   return (
@@ -102,7 +103,7 @@ export function FaqPage() {
 }
 
 export function ContactPage() {
-  const { t } = useI18n();
+  const { t, locale } = useI18n();
   const site = useSite();
   const shop = site?.shop;
   usePageMeta(t('Contact', 'Contact'));
@@ -110,7 +111,7 @@ export function ContactPage() {
   const infos = [
     { icon: Mail, label: 'E-mail', value: shop?.email, href: shop?.email ? `mailto:${shop.email}` : undefined },
     { icon: Phone, label: t('Téléphone', 'Phone'), value: shop?.phone, href: shop?.phone ? `tel:${shop.phone.replace(/\s/g, '')}` : undefined },
-    { icon: MapPin, label: t('Adresse', 'Address'), value: address, href: undefined },
+    { icon: MapPin, label: t('Adresse', 'Address'), value: address, href: address ? mapsUrl(address) : undefined },
   ].filter((i) => i.value);
   return (
     <>
@@ -126,7 +127,7 @@ export function ContactPage() {
               <div className="min-w-0 text-sm">
                 <p className="text-xs font-semibold uppercase tracking-wide text-muted">{i.label}</p>
                 {i.href ? (
-                  <a href={i.href} className="break-all hover:text-primary">
+                  <a href={i.href} {...(/^https?:/.test(i.href) ? { target: '_blank', rel: 'noopener noreferrer' } : {})} className={cx('hover:text-primary', i.icon === Mail && 'break-all')}>
                     {i.value}
                   </a>
                 ) : (
@@ -135,6 +136,21 @@ export function ContactPage() {
               </div>
             </motion.div>
           ))}
+          {address && (
+            <motion.div initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.1 + infos.length * 0.08 }} className="card overflow-hidden p-0">
+              <iframe
+                title={t('Plan d’accès', 'Map')}
+                src={mapsEmbedUrl(address, locale)}
+                loading="lazy"
+                referrerPolicy="no-referrer-when-downgrade"
+                className="block h-44 w-full border-0 grayscale-[30%]"
+              />
+              <a href={directionsUrl(address)} target="_blank" rel="noopener noreferrer" className="flex items-center justify-center gap-2 p-3 text-sm font-medium text-primary transition hover:bg-soft">
+                <Navigation className="h-4 w-4" />
+                {t('Itinéraire', 'Directions')}
+              </a>
+            </motion.div>
+          )}
           {!!publicSocials(shop?.socials).length && (
             <motion.div initial={{ opacity: 0, x: 16 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.1 + infos.length * 0.08 }} className="card p-4">
               <p className="mb-3 text-xs font-semibold uppercase tracking-wide text-muted">{t('Suivez-nous', 'Follow us')}</p>

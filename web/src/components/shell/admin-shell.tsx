@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Bell, Building2, CalendarDays, Command, FileText, Gauge, Globe, Image as ImageIcon, LogOut, Mail, Megaphone, MessageSquare, Menu, Package, Palette, Percent, Search, Settings, ShieldAlert, ShoppingBag, ShoppingCart, Sparkles, Star, Tags, Truck, UserCog, Users, X } from 'lucide-react';
+import { Bell, Building2, CalendarDays, ClipboardList, Command, FileText, Gauge, Globe, Image as ImageIcon, LogOut, Mail, Megaphone, MessageSquare, Menu, Package, Palette, Percent, Search, Settings, ShieldAlert, ShoppingBag, ShoppingCart, Sparkles, Star, Tags, Truck, UserCog, Users, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { cx, fullName } from '@/lib/format';
@@ -20,6 +20,7 @@ interface ToProcess {
   ordersToShip: number;
   returnRequests: number;
   appointmentsToApprove: number;
+  appointmentsToClose?: number;
   reviewsToModerate: number;
   unreadMessages: number;
 }
@@ -85,6 +86,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
         title: t('Rendez-vous', 'Appointments'),
         items: [
           { href: '/admin/agenda', label: t('Agenda', 'Agenda'), icon: CalendarDays, perm: 'agenda', badge: todo?.appointmentsToApprove },
+          { href: '/admin/rendez-vous', label: t('Historique & suivi', 'History & tracking'), icon: ClipboardList, perm: 'agenda', badge: todo?.appointmentsToClose },
           { href: '/admin/prestations', label: t('Prestations', 'Services'), icon: Sparkles, perm: 'agenda' },
         ],
       },

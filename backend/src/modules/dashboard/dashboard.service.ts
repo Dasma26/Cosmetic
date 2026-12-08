@@ -34,7 +34,7 @@ export class DashboardService {
     const p = this.period(range, zone);
     const orderWhere = (from: DateTime, to: DateTime) => ({ tenantId, status: { in: [...PAID] }, paidAt: { gte: from.toJSDate(), lte: to.toJSDate() } });
 
-    const [orders, prevOrders, appointments, prevAppointments, newCustomers, prevCustomers, newSubscribers] = await Promise.all([
+    const [orders, prevOrders, appointments, prevAppointments, newCustomers, prevCustomers, newSubscribers, apptPayments, prevApptCents] = await Promise.all([
       this.prisma.order.findMany({ where: orderWhere(p.start, p.end), select: { paidAt: true, totalCents: true, refundedCents: true }, take: 50_000 }),
       this.prisma.order.aggregate({ where: orderWhere(p.prevStart, p.prevEnd), _sum: { totalCents: true, refundedCents: true }, _count: { _all: true } }),
       this.prisma.appointment.findMany({ where: { tenantId, status: { in: ['CONFIRMED', 'COMPLETED'] }, startAt: { gte: p.start.toJSDate(), lte: p.end.toJSDate() } }, select: { startAt: true, status: true, priceCents: true }, take: 50_000 }),
@@ -42,22 +42,34 @@ export class DashboardService {
       this.prisma.user.count({ where: { tenantId, role: 'CUSTOMER', createdAt: { gte: p.start.toJSDate(), lte: p.end.toJSDate() } } }),
       this.prisma.user.count({ where: { tenantId, role: 'CUSTOMER', createdAt: { gte: p.prevStart.toJSDate(), lte: p.prevEnd.toJSDate() } } }),
       this.prisma.newsletterSubscriber.count({ where: { tenantId, status: 'SUBSCRIBED', confirmedAt: { gte: p.start.toJSDate(), lte: p.end.toJSDate() } } }),
+      this.appointmentPayments(tenantId, p.start.toJSDate(), p.end.toJSDate()),
+      this.appointmentCents(tenantId, p.prevStart.toJSDate(), p.prevEnd.toJSDate()),
     ]);
 
-    const revenue = orders.reduce((s, o) => s + o.totalCents - o.refundedCents, 0);
-    const prevRevenue = (prevOrders._sum.totalCents ?? 0) - (prevOrders._sum.refundedCents ?? 0);
-    const appointmentRevenue = appointments.filter((a) => a.status === 'COMPLETED').reduce((s, a) => s + a.priceCents, 0);
+    // Chiffre d'affaires = encaissements : boutique (net des remboursements) + rendez-vous (en ligne net + salon)
+    const shopRevenue = orders.reduce((s, o) => s + o.totalCents - o.refundedCents, 0);
+    const appointmentRevenue = apptPayments.reduce((s, x) => s + x.cents, 0);
+    const revenue = shopRevenue + appointmentRevenue;
+    const prevRevenue = (prevOrders._sum.totalCents ?? 0) - (prevOrders._sum.refundedCents ?? 0) + prevApptCents;
 
     // Courbes : un point par jour (ou par mois sur 12 mois), tous les jours présents même à zéro
     const unit = p.byMonth ? 'month' : 'day';
     const keyOf = (d: Date) => DateTime.fromJSDate(d, { zone }).startOf(unit).toISODate()!;
-    const series = new Map<string, { date: string; revenueCents: number; orders: number; appointments: number }>();
-    for (let d = p.start.startOf(unit); d <= p.end; d = d.plus({ [unit]: 1 })) series.set(d.toISODate()!, { date: d.toISODate()!, revenueCents: 0, orders: 0, appointments: 0 });
+    const series = new Map<string, { date: string; revenueCents: number; shopCents: number; appointmentCents: number; orders: number; appointments: number }>();
+    for (let d = p.start.startOf(unit); d <= p.end; d = d.plus({ [unit]: 1 })) series.set(d.toISODate()!, { date: d.toISODate()!, revenueCents: 0, shopCents: 0, appointmentCents: 0, orders: 0, appointments: 0 });
     for (const o of orders) {
       const row = series.get(keyOf(o.paidAt!));
       if (row) {
         row.revenueCents += o.totalCents - o.refundedCents;
+        row.shopCents += o.totalCents - o.refundedCents;
         row.orders += 1;
+      }
+    }
+    for (const x of apptPayments) {
+      const row = series.get(keyOf(x.at));
+      if (row) {
+        row.revenueCents += x.cents;
+        row.appointmentCents += x.cents;
       }
     }
     for (const a of appointments) {
@@ -73,6 +85,7 @@ export class DashboardService {
       kpis: {
         revenueCents: revenue,
         revenueChangePct: pct(revenue, prevRevenue),
+        shopRevenueCents: shopRevenue,
         orders: orders.length,
         ordersChangePct: pct(orders.length, prevOrders._count._all),
         averageBasketCents: orders.length ? Math.round(revenue / orders.length) : 0,
@@ -92,15 +105,17 @@ export class DashboardService {
 
   /** Cartes « à faire maintenant » */
   async toProcess(tenantId: string) {
-    const [toShip, returns, pendingAppointments, reviews, messages, lowStock] = await Promise.all([
+    const [toShip, returns, pendingAppointments, toClose, reviews, messages, lowStock] = await Promise.all([
       this.prisma.order.count({ where: { tenantId, status: { in: ['PAID', 'PREPARING'] } } }),
       this.prisma.order.count({ where: { tenantId, status: { in: ['DELIVERED', 'SHIPPED'] }, events: { some: { type: 'RETURN_REQUESTED' } } } }),
       this.prisma.appointment.count({ where: { tenantId, status: 'PENDING' } }),
+      // Rendez-vous passés jamais clôturés : leur encaissement au salon manque au chiffre d'affaires
+      this.prisma.appointment.count({ where: { tenantId, status: { in: ['PENDING', 'CONFIRMED'] }, endAt: { lt: new Date() } } }),
       this.prisma.review.count({ where: { tenantId, status: 'PENDING' } }),
       this.prisma.contactMessage.count({ where: { tenantId, status: 'NEW' } }),
       this.lowStock(tenantId, 8),
     ]);
-    return { ordersToShip: toShip, returnRequests: returns, appointmentsToApprove: pendingAppointments, reviewsToModerate: reviews, unreadMessages: messages, lowStock };
+    return { ordersToShip: toShip, returnRequests: returns, appointmentsToApprove: pendingAppointments, appointmentsToClose: toClose, reviewsToModerate: reviews, unreadMessages: messages, lowStock };
   }
 
   private async lowStock(tenantId: string, limit: number) {
@@ -130,11 +145,44 @@ export class DashboardService {
   private async today(tenantId: string) {
     const tenant = await this.tenants.getById(tenantId);
     const start = DateTime.now().setZone(tenant.timezone).startOf('day');
-    const [summary, ordersToday] = await Promise.all([
+    const [summary, ordersToday, apptToday] = await Promise.all([
       this.booking.todaySummary(tenantId),
-      this.prisma.order.aggregate({ where: { tenantId, status: { in: [...PAID] }, paidAt: { gte: start.toJSDate() } }, _sum: { totalCents: true }, _count: { _all: true } }),
+      this.prisma.order.aggregate({ where: { tenantId, status: { in: [...PAID] }, paidAt: { gte: start.toJSDate() } }, _sum: { totalCents: true, refundedCents: true }, _count: { _all: true } }),
+      this.appointmentCents(tenantId, start.toJSDate(), new Date()),
     ]);
-    return { appointments: summary.today, nextAppointments: summary.next, ordersCount: ordersToday._count._all, revenueCents: ordersToday._sum.totalCents ?? 0 };
+    const shop = (ordersToday._sum.totalCents ?? 0) - (ordersToday._sum.refundedCents ?? 0);
+    return { appointments: summary.today, nextAppointments: summary.next, ordersCount: ordersToday._count._all, revenueCents: shop + apptToday, shopRevenueCents: shop, appointmentRevenueCents: apptToday };
+  }
+
+  /**
+   * Encaissements des rendez-vous sur une période, datés au jour où l'argent est reçu :
+   * paiement en ligne (net des remboursements) le jour du paiement, encaissement au salon le jour de la prestation.
+   */
+  private async appointmentPayments(tenantId: string, from: Date, to: Date) {
+    const [online, onSite] = await Promise.all([
+      this.prisma.appointment.findMany({
+        where: { tenantId, depositPaidCents: { gt: 0 }, depositPaidAt: { gte: from, lte: to } },
+        select: { depositPaidAt: true, depositPaidCents: true, depositRefundedCents: true },
+        take: 50_000,
+      }),
+      this.prisma.appointment.findMany({
+        where: { tenantId, status: 'COMPLETED', onSitePaidCents: { gt: 0 }, completedAt: { gte: from, lte: to } },
+        select: { completedAt: true, onSitePaidCents: true },
+        take: 50_000,
+      }),
+    ]);
+    return [
+      ...online.map((a) => ({ at: a.depositPaidAt!, cents: Math.max(0, a.depositPaidCents - a.depositRefundedCents) })),
+      ...onSite.map((a) => ({ at: a.completedAt!, cents: a.onSitePaidCents })),
+    ];
+  }
+
+  private async appointmentCents(tenantId: string, from: Date, to: Date) {
+    const [online, onSite] = await Promise.all([
+      this.prisma.appointment.aggregate({ where: { tenantId, depositPaidCents: { gt: 0 }, depositPaidAt: { gte: from, lte: to } }, _sum: { depositPaidCents: true, depositRefundedCents: true } }),
+      this.prisma.appointment.aggregate({ where: { tenantId, status: 'COMPLETED', completedAt: { gte: from, lte: to } }, _sum: { onSitePaidCents: true } }),
+    ]);
+    return (online._sum.depositPaidCents ?? 0) - (online._sum.depositRefundedCents ?? 0) + (onSite._sum.onSitePaidCents ?? 0);
   }
 
   /** Fil d'activité : dernières commandes et derniers rendez-vous */

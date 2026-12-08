@@ -19,6 +19,8 @@ export const envValidationSchema = Joi.object({
   // Absent : cookie « Secure » (HTTPS) en production, non sécurisé en développement local
   COOKIE_SECURE: Joi.boolean(),
   GOOGLE_CLIENT_ID: Joi.string().allow('').default(''),
+  // « Se connecter avec Apple » : Services ID créé sur developer.apple.com (ex. fr.lessoinsdasma.web). Vide : bouton masqué.
+  APPLE_CLIENT_ID: Joi.string().allow('').default(''),
 
   STRIPE_SECRET_KEY: Joi.string().allow('').default(''),
   STRIPE_PUBLISHABLE_KEY: Joi.string().allow('').default(''),

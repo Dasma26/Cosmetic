@@ -190,6 +190,7 @@ export class AccountService {
     const anonymous = `deleted-${user.id}@deleted.invalid`;
     await this.prisma.$transaction([
       this.prisma.session.deleteMany({ where: { userId } }),
+      this.prisma.passkey.deleteMany({ where: { userId } }),
       this.prisma.authToken.deleteMany({ where: { userId } }),
       this.prisma.address.deleteMany({ where: { userId } }),
       this.prisma.pushSubscription.deleteMany({ where: { userId } }),
@@ -201,7 +202,7 @@ export class AccountService {
       this.prisma.appointment.updateMany({ where: { tenantId, userId }, data: { customerName: 'Compte supprimé', customerEmail: '', customerPhone: null, customerNotes: null, inspirationUrls: [] } }),
       this.prisma.user.update({
         where: { id: userId },
-        data: { email: anonymous, firstName: null, lastName: null, civility: null, phone: null, passwordHash: null, googleId: null, twoFactorSecret: null, twoFactorEnabled: false, adminNotes: null, notificationPrefs: {}, marketingConsent: false, deletedAt: new Date() },
+        data: { email: anonymous, firstName: null, lastName: null, civility: null, phone: null, passwordHash: null, googleId: null, appleId: null, twoFactorSecret: null, twoFactorEnabled: false, adminNotes: null, notificationPrefs: {}, marketingConsent: false, deletedAt: new Date() },
       }),
     ]);
     return { deleted: true };

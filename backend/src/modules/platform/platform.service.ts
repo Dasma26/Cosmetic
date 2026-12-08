@@ -27,6 +27,10 @@ export interface CreateTenantInput {
  * Console propriétaire de la plateforme (marque blanche) : création d'une boutique en quelques secondes,
  * avec site complet pré-configuré (pages, menus, modèles d'e-mails, transporteurs, horaires…).
  */
+type Sums = { totalCents?: number | null; refundedCents?: number | null; depositPaidCents?: number | null; depositRefundedCents?: number | null; onSitePaidCents?: number | null };
+/** Chiffre d'affaires encaissé : commandes nettes des remboursements + rendez-vous (en ligne net + salon) */
+const netRevenue = (o: Sums, a: Sums) => (o.totalCents ?? 0) - (o.refundedCents ?? 0) + (a.depositPaidCents ?? 0) - (a.depositRefundedCents ?? 0) + (a.onSitePaidCents ?? 0);
+
 @Injectable()
 export class PlatformService {
   constructor(
@@ -51,11 +55,12 @@ export class PlatformService {
   async get(id: string) {
     const tenant = await this.prisma.tenant.findUnique({ where: { id }, include: { domains: true, _count: { select: { users: true, orders: true, products: true, services: true } } } });
     if (!tenant) throw new NotFoundException('Boutique introuvable');
-    const [revenue, admins] = await Promise.all([
-      this.prisma.order.aggregate({ where: { tenantId: id, status: { in: ['PAID', 'PREPARING', 'SHIPPED', 'DELIVERED'] } }, _sum: { totalCents: true } }),
+    const [revenue, appts, admins] = await Promise.all([
+      this.prisma.order.aggregate({ where: { tenantId: id, status: { in: ['PAID', 'PREPARING', 'SHIPPED', 'DELIVERED'] } }, _sum: { totalCents: true, refundedCents: true } }),
+      this.prisma.appointment.aggregate({ where: { tenantId: id }, _sum: { depositPaidCents: true, depositRefundedCents: true, onSitePaidCents: true } }),
       this.prisma.user.findMany({ where: { tenantId: id, role: 'ADMIN' }, select: { id: true, email: true, firstName: true, lastName: true, lastLoginAt: true, deletedAt: true } }),
     ]);
-    return { ...this.present(tenant), revenueCents: revenue._sum.totalCents ?? 0, admins };
+    return { ...this.present(tenant), revenueCents: netRevenue(revenue._sum, appts._sum), admins };
   }
 
   private present(t: Prisma.TenantGetPayload<{ include: { domains: true; _count: { select: { users: true; orders: true; products: true; services: true } } } }>) {
@@ -162,15 +167,16 @@ export class PlatformService {
 
   /** Chiffres globaux de la plateforme */
   async stats() {
-    const [tenants, active, users, orders, revenue, appointments] = await Promise.all([
+    const [tenants, active, users, orders, revenue, appointments, appts] = await Promise.all([
       this.prisma.tenant.count(),
       this.prisma.tenant.count({ where: { status: 'ACTIVE' } }),
       this.prisma.user.count({ where: { role: 'CUSTOMER', deletedAt: null } }),
       this.prisma.order.count({ where: { status: { in: ['PAID', 'PREPARING', 'SHIPPED', 'DELIVERED'] } } }),
-      this.prisma.order.aggregate({ where: { status: { in: ['PAID', 'PREPARING', 'SHIPPED', 'DELIVERED'] } }, _sum: { totalCents: true } }),
+      this.prisma.order.aggregate({ where: { status: { in: ['PAID', 'PREPARING', 'SHIPPED', 'DELIVERED'] } }, _sum: { totalCents: true, refundedCents: true } }),
       this.prisma.appointment.count({ where: { status: { in: ['CONFIRMED', 'COMPLETED'] } } }),
+      this.prisma.appointment.aggregate({ _sum: { depositPaidCents: true, depositRefundedCents: true, onSitePaidCents: true } }),
     ]);
-    return { tenants, activeTenants: active, customers: users, orders, revenueCents: revenue._sum.totalCents ?? 0, appointments };
+    return { tenants, activeTenants: active, customers: users, orders, revenueCents: netRevenue(revenue._sum, appts._sum), appointments };
   }
 
   private cleanDomain(input: string) {

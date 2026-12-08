@@ -1,5 +1,5 @@
 /* Service worker : application installable (PWA), mode hors ligne et notifications push. */
-const VERSION = 'v4';
+const VERSION = 'v5';
 
 // En développement (localhost) les fichiers /_next/static ne sont PAS versionnés : les garder en cache
 // servirait un vieux code mélangé au nouveau (« reading 'call' », boutons morts…). Le service worker
@@ -8,6 +8,22 @@ const IS_LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(self.location.host
 const STATIC_CACHE = `static-${VERSION}`;
 const PAGES_CACHE = `pages-${VERSION}`;
 const OFFLINE_URL = '/hors-ligne';
+// Chaque déploiement ajoute de nouveaux fichiers JS/CSS : sans limite, le cache grossit jusqu'à ce que
+// le téléphone (iOS surtout) l'efface en bloc ou refuse d'écrire, et l'application installée se met à planter.
+const STATIC_MAX = 250;
+
+/** Garde seulement les STATIC_MAX fichiers les plus récents (l'ordre des clés suit l'ordre d'ajout) */
+async function trimStatic() {
+  try {
+    const cache = await caches.open(STATIC_CACHE);
+    const keys = await cache.keys();
+    if (keys.length <= STATIC_MAX) return;
+    await Promise.all(keys.slice(0, keys.length - STATIC_MAX).map((k) => cache.delete(k)));
+  } catch (e) {
+    /* nettoyage impossible : sans conséquence */
+  }
+}
+let puts = 0;
 
 self.addEventListener('install', (event) => {
   if (IS_LOCAL) {
@@ -39,12 +55,14 @@ self.addEventListener('activate', (event) => {
     caches
       .keys()
       .then((keys) => Promise.all(keys.filter((k) => ![STATIC_CACHE, PAGES_CACHE].includes(k)).map((k) => caches.delete(k))))
+      .then(trimStatic)
       .then(() => self.clients.claim()),
   );
 });
 
 self.addEventListener('message', (event) => {
   if (event.data === 'SKIP_WAITING') self.skipWaiting();
+  if (event.data === 'TRIM') event.waitUntil(trimStatic());
 });
 
 // Jamais de cache pour l'API, l'authentification, les paiements ni l'administration : données toujours fraîches.
@@ -69,13 +87,21 @@ self.addEventListener('fetch', (event) => {
   if (url.pathname.startsWith('/_next/static/') || url.pathname.startsWith('/pwa/icon')) {
     event.respondWith(
       caches.open(STATIC_CACHE).then(async (cache) => {
-        const hit = await cache.match(req);
+        const hit = await cache.match(req).catch(() => undefined);
         if (hit) return hit;
         // Une seule reprise en cas de coupure réseau brève (mobile) : évite un fichier manquant et une page « morte »
         const res = await fetch(req).catch(() => new Promise((r) => setTimeout(r, 800)).then(() => fetch(req)));
         // Jamais de page d'erreur HTML en cache à la place d'un fichier JS/CSS (sinon « Unexpected token '<' » à vie)
         const type = res.headers.get('content-type') || '';
-        if (res.ok && !type.includes('text/html')) cache.put(req, res.clone());
+        if (res.ok && !type.includes('text/html')) {
+          // Stockage plein ou refusé (navigation privée, iOS) : on sert le fichier quand même, sans le garder
+          event.waitUntil(
+            cache
+              .put(req, res.clone())
+              .then(() => (++puts % 25 === 0 ? trimStatic() : undefined))
+              .catch(() => trimStatic()),
+          );
+        }
         return res;
       }),
     );

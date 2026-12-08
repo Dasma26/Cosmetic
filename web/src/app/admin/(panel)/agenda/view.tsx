@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, Plus } from 'lucide-react';
+import { ChevronLeft, ChevronRight, ClipboardList, Plus } from 'lucide-react';
 import { ApiError, api, errorMessage } from '@/lib/api';
 import { cx } from '@/lib/format';
 import { useIsDesktop } from '@/lib/hooks';
@@ -47,14 +48,25 @@ export function AgendaView() {
   const desktop = useIsDesktop();
   const [tab, setTab] = useState<Tab>('calendar');
   const [day, setDay] = useState<Ymd>(() => todayIn('Europe/Paris'));
-  const [openId, setOpenId] = useState<string | null>(sp.get('open'));
+  // ?open= (liens internes) ou ?rdv= (anciens e-mails et notifications)
+  const linkedId = sp.get('open') ?? sp.get('rdv');
+  const [openId, setOpenId] = useState<string | null>(linkedId);
   const [creating, setCreating] = useState<string | null>(null);
   const [showCancelled, setShowCancelled] = useState(false);
   const [dragId, setDragId] = useState<string | null>(null);
   const scroller = useRef<HTMLDivElement>(null);
 
-  // Positionne la vue sur « aujourd'hui » dans le fuseau de la boutique
-  useEffect(() => setDay(todayIn(tz)), [tz]);
+  // Rendez-vous ouvert depuis un lien : le calendrier se place sur son jour
+  const linked = useQuery({ queryKey: ['admin', 'appointment', linkedId], queryFn: () => api.get<Appointment>(`/admin/agenda/appointments/${linkedId}`), enabled: !!linkedId });
+
+  // Positionne la vue sur le rendez-vous ouvert par lien, sinon sur « aujourd'hui » (fuseau de la boutique)
+  useEffect(() => {
+    if (linked.data) {
+      const z = zoned(linked.data.startAt, tz);
+      setDay({ y: z.y, m: z.m, d: z.d });
+    } else setDay(todayIn(tz));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [tz, linked.data?.id]);
 
   const monday = mondayOf(day);
   const days = desktop ? Array.from({ length: 7 }, (_, i) => addDays(monday, i)) : [day];
@@ -127,7 +139,12 @@ export function AgendaView() {
       <PageHeader
         title={t('Agenda', 'Agenda')}
         description={t('Glissez un rendez-vous pour le déplacer ; la cliente est prévenue automatiquement.', 'Drag an appointment to move it; the customer is notified automatically.')}
-        actions={<Button icon={Plus} onClick={() => setCreating(toLocalInput(new Date(), tz).slice(0, 11) + '10:00')}>{t('Nouveau rendez-vous', 'New appointment')}</Button>}
+        actions={
+          <div className="flex flex-wrap gap-2">
+            <Link href="/admin/rendez-vous"><Button variant="outline" icon={ClipboardList}>{t('Historique', 'History')}</Button></Link>
+            <Button icon={Plus} onClick={() => setCreating(toLocalInput(new Date(), tz).slice(0, 11) + '10:00')}>{t('Nouveau rendez-vous', 'New appointment')}</Button>
+          </div>
+        }
       />
       <Tabs value={tab} onChange={setTab} tabs={[{ key: 'calendar', label: t('Calendrier', 'Calendar') }, { key: 'hours', label: t('Horaires', 'Hours') }, { key: 'closures', label: t('Congés', 'Time off') }]} />
 
@@ -222,7 +239,7 @@ export function AgendaView() {
         )}
       </div>
 
-      <AppointmentDrawer id={openId} onClose={() => { setOpenId(null); if (sp.get('open')) router.replace('/admin/agenda'); }} />
+      <AppointmentDrawer id={openId} onClose={() => { setOpenId(null); if (linkedId) router.replace('/admin/agenda'); }} />
       <NewAppointmentModal open={!!creating} onClose={() => setCreating(null)} initialStart={creating ?? undefined} />
     </>
   );

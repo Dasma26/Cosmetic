@@ -20,6 +20,7 @@ import { SocialLinks } from './social-links';
 import { useJsonLd } from './use-page-meta';
 import { publicSocials } from '@/lib/socials';
 import { SearchOverlay } from './search-overlay';
+import { mapsUrl } from '@/lib/maps';
 
 function useMenu(key: string, fallback: MenuItem[]): MenuItem[] {
   const site = useSite();
@@ -35,7 +36,6 @@ function useHeaderMenu(): MenuItem[] {
     { label: t('Accueil', 'Home'), href: '/' },
     ...(modules.shop !== false ? [{ label: t('Boutique', 'Shop'), href: '/boutique' }] : []),
     ...(modules.booking !== false ? [{ label: t('Rendez-vous', 'Appointments'), href: '/rendez-vous' }] : []),
-    { label: t('Galerie', 'Gallery'), href: '/galerie' },
     { label: t('À propos', 'About'), href: '/a-propos' },
     { label: t('Contact', 'Contact'), href: '/contact' },
   ];
@@ -240,7 +240,6 @@ function Footer() {
   const links: MenuItem[] = [
     ...(modules.shop !== false ? [{ label: t('Boutique', 'Shop'), href: '/boutique' }] : []),
     ...(modules.booking !== false ? [{ label: t('Prendre rendez-vous', 'Book an appointment'), href: '/rendez-vous' }] : []),
-    { label: t('Galerie', 'Gallery'), href: '/galerie' },
     { label: t('Questions fréquentes', 'FAQ'), href: '/faq' },
     { label: t('Suivre ma commande', 'Track my order'), href: '/suivi' },
     { label: t('Contact', 'Contact'), href: '/contact' },
@@ -293,7 +292,9 @@ function Footer() {
               {address && (
                 <li className="flex items-start gap-2">
                   <MapPin className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary sm:h-4 sm:w-4" />
-                  <span>{address}</span>
+                  <a href={mapsUrl(address)} target="_blank" rel="noopener noreferrer" className="hover:text-primary">
+                    {address}
+                  </a>
                 </li>
               )}
             </ul>

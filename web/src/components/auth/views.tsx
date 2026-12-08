@@ -4,15 +4,34 @@ import { useEffect, useRef, useState, type FormEvent } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowRight, CheckCircle2, KeyRound, MailCheck, ShieldAlert, XCircle } from 'lucide-react';
-import { api, errorMessage } from '@/lib/api';
+import { getBrowserCapabilities } from '@simplewebauthn/browser';
+import { ArrowRight, CheckCircle2, Fingerprint, KeyRound, Loader2, MailCheck, ScanFace, ShieldAlert, UserRoundX, XCircle } from 'lucide-react';
+import { api, ApiError, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useI18n } from '@/lib/i18n';
-import { ADMIN_ROLES } from '@/lib/types';
+import { cx } from '@/lib/format';
+import {
+  biometricLabel,
+  cancelPasskeyRequest,
+  createPasskey,
+  forgetRememberedLogin,
+  forgetUnknownCredential,
+  isPasskeyCancel,
+  passkeyErrorMessage,
+  passkeysSupported,
+  readRememberedLogin,
+  rememberLogin,
+  supportsAutofill,
+  type RememberedLogin,
+} from '@/lib/passkey';
+import { useTheme } from '@/lib/theme';
+import { ADMIN_ROLES, type PublicUser } from '@/lib/types';
 import { Button } from '@/components/ui/button';
 import { Checkbox, Field, Input, PASSWORD_RULE, PasswordInput, PasswordStrength, Select } from '@/components/ui/form';
 import { Spinner } from '@/components/ui/feedback';
 import { AuthShell } from './auth-shell';
+import { useToast } from '@/components/ui/toast';
+import { AppleButton } from './apple-button';
 import { GoogleButton } from './google-button';
 
 type Audience = 'customer' | 'admin';
@@ -36,25 +55,104 @@ function FormError({ message }: { message: string | null }) {
 
 // ─── Connexion ──────────────────────────────────────────────────────────────
 
-export function LoginView({ audience }: { audience: Audience }) {
+type Method = RememberedLogin['method'];
+
+/** Séparateur « ou » discret */
+function OrDivider({ label }: { label: string }) {
+  return (
+    <div className="flex items-center gap-3 text-[0.7rem] uppercase tracking-[0.16em] text-muted">
+      <span className="h-px flex-1 bg-line" />
+      {label}
+      <span className="h-px flex-1 bg-line" />
+    </div>
+  );
+}
+
+/** Google + Apple, empilés (affichés seulement si la boutique les a configurés) */
+function SocialButtons({ onGoogle, onApple, onError, disabled, text }: { onGoogle: (idToken: string) => void; onApple: (idToken: string, name?: { firstName?: string; lastName?: string }) => void; onError: (m: string) => void; disabled: boolean; text: 'signin_with' | 'signup_with' }) {
   const { t } = useI18n();
-  const { login, loginWithGoogle, verifyTwoFactor, logout, status, user } = useAuth();
+  const { site } = useTheme();
+  if (!site?.googleClientId && !site?.appleClientId) return null;
+  return (
+    <div className="space-y-3">
+      <OrDivider label={t('ou', 'or')} />
+      <div className="space-y-2.5">
+        <GoogleButton onToken={onGoogle} disabled={disabled} text={text} />
+        <AppleButton onToken={onApple} onError={onError} disabled={disabled} />
+      </div>
+    </div>
+  );
+}
+
+/** Bouton Face ID / empreinte, animé (balayage lumineux) quand c'est la méthode habituelle */
+function PasskeyButton({ onClick, loading, disabled, featured, label }: { onClick: () => void; loading: boolean; disabled?: boolean; featured: boolean; label: string }) {
+  const Icon = /Face ID/.test(label) ? ScanFace : Fingerprint;
+  return (
+    <motion.button
+      type="button"
+      onClick={onClick}
+      disabled={disabled || loading}
+      whileTap={{ scale: 0.98 }}
+      className={cx(
+        'relative flex h-12 w-full items-center justify-center gap-2.5 overflow-hidden rounded-full font-medium transition disabled:opacity-60',
+        featured ? 'bg-primary text-on-primary shadow-lg shadow-primary/25' : 'border border-line bg-surface text-ink hover:border-primary hover:text-primary',
+      )}
+    >
+      {featured && (
+        <motion.span
+          aria-hidden
+          className="pointer-events-none absolute inset-y-0 -left-1/3 w-1/3 skew-x-[-20deg] bg-white/25 blur-sm"
+          animate={{ x: ['0%', '420%'] }}
+          transition={{ duration: 2.2, repeat: Infinity, repeatDelay: 2.5, ease: 'easeInOut' }}
+        />
+      )}
+      {loading ? <Loader2 className="h-5 w-5 animate-spin" /> : <Icon className="h-5 w-5" />}
+      {label}
+    </motion.button>
+  );
+}
+
+export function LoginView({ audience }: { audience: Audience }) {
+  const { t, locale } = useI18n();
+  const { login, loginWithGoogle, loginWithApple, loginWithPasskey, verifyTwoFactor, logout, status, user } = useAuth();
+  const toast = useToast();
   const router = useRouter();
   const params = useSearchParams();
   const next = safeNext(params.get('next'));
+  const isAdmin = audience === 'admin';
+  const [remembered, setRemembered] = useState<RememberedLogin | null>(null);
   const [email, setEmail] = useState('');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const [challenge, setChallenge] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState<Method | '2fa' | null>(null);
+  const [passkeys, setPasskeys] = useState(false);
+  const [bioLabel, setBioLabel] = useState('');
   const codeRef = useRef<HTMLInputElement>(null);
+  const busyRef = useRef(false);
+  const [autofillKey, setAutofillKey] = useState(0);
+  const pendingMethod = useRef<Method>('password');
+  const busy = loading !== null;
+  busyRef.current = busy;
 
-  const destination = (isAdmin: boolean) => (isAdmin ? (next?.startsWith('/admin') ? next : '/admin') : next && !next.startsWith('/admin') ? next : '/compte');
+  const destination = (admin: boolean) => (admin ? (next?.startsWith('/admin') ? next : '/admin') : next && !next.startsWith('/admin') ? next : '/compte');
+
+  // Dernier compte utilisé sur cet appareil + capacités du téléphone (Face ID, empreinte…)
+  useEffect(() => {
+    const r = readRememberedLogin(audience);
+    if (r) {
+      setRemembered(r);
+      setEmail(r.email);
+    }
+    setPasskeys(passkeysSupported());
+    setBioLabel(biometricLabel(locale));
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [audience]);
 
   // Déjà connectée : on redirige
   useEffect(() => {
-    if (status === 'authenticated' && user && !loading) router.replace(destination(ADMIN_ROLES.includes(user.role)));
+    if (status === 'authenticated' && user && !busy) router.replace(destination(ADMIN_ROLES.includes(user.role)));
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [status, user]);
 
@@ -62,65 +160,121 @@ export function LoginView({ audience }: { audience: Audience }) {
     if (challenge) codeRef.current?.focus();
   }, [challenge]);
 
-  const finish = async (role: string) => {
-    const isAdmin = ADMIN_ROLES.includes(role as never);
-    if (audience === 'admin' && !isAdmin) {
+  const finish = async (u: PublicUser, method: Method) => {
+    const admin = ADMIN_ROLES.includes(u.role);
+    if (isAdmin && !admin) {
       await logout();
       setError(t("Ce compte n'a pas accès à l'espace d'administration.", 'This account has no access to the admin area.'));
       setChallenge(null);
       return;
     }
-    router.replace(destination(isAdmin));
+    const hadPasskey = method === 'passkey' || (remembered?.email === u.email && !!remembered.hasPasskey);
+    rememberLogin(audience, { email: u.email, firstName: u.firstName, method, hasPasskey: hadPasskey });
+    // Connexion par mot de passe enregistré : le téléphone peut créer la clé Face ID tout seul (iOS 18+, Chrome récent)
+    if (method === 'password' && !hadPasskey) {
+      void autoUpgrade().then((ok) => {
+        if (!ok) return;
+        rememberLogin(audience, { email: u.email, firstName: u.firstName, method, hasPasskey: true });
+        toast.success(t(`${biometricLabel(locale)} activé : la prochaine fois, connectez-vous sans mot de passe.`, `${biometricLabel(locale)} enabled: next time, sign in without a password.`));
+      });
+    }
+    router.replace(destination(admin));
   };
+
+  const fail = (err: unknown) => {
+    if (isPasskeyCancel(err)) return;
+    forgetUnknownCredential(err);
+    setError(err instanceof ApiError ? errorMessage(err) : passkeyErrorMessage(err, t));
+  };
+
+  const run = async (method: Method, action: () => Promise<{ user: PublicUser } | { twoFactor: true; challengeToken: string } | PublicUser>) => {
+    setError(null);
+    setLoading(method);
+    pendingMethod.current = method;
+    try {
+      const res = await action();
+      if ('twoFactor' in res) setChallenge(res.challengeToken);
+      else await finish('user' in res ? res.user : res, method);
+    } catch (err) {
+      fail(err);
+      // La fenêtre Face ID a interrompu l'attente dans le champ e-mail : on la relance
+      if (method === 'passkey') setAutofillKey((k) => k + 1);
+    } finally {
+      setLoading(null);
+    }
+  };
+
+  // Les passkeys apparaissent aussi directement dans les suggestions du champ e-mail (sans fenêtre).
+  // Le défi expire au bout de 5 min : on renouvelle discrètement l'attente toutes les 4 min.
+  useEffect(() => {
+    if (challenge || remembered) return;
+    let stop = false;
+    let timer: number | undefined;
+    const listen = async () => {
+      if (stop || !(await supportsAutofill())) return;
+      timer = window.setTimeout(() => {
+        if (busyRef.current) return; // une connexion est en cours : ne pas l'interrompre
+        cancelPasskeyRequest();
+        void listen();
+      }, 4 * 60_000);
+      try {
+        const u = await loginWithPasskey(true);
+        if (!stop) await finish(u, 'passkey');
+      } catch (err) {
+        // Attente en arrière-plan : on n'affiche que le refus d'une clé réellement choisie (API qui se réveille, etc. : silence)
+        if (!stop && err instanceof ApiError && (err.status === 400 || err.status === 401)) fail(err);
+      }
+    };
+    void listen();
+    return () => {
+      stop = true;
+      window.clearTimeout(timer);
+      cancelPasskeyRequest();
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [challenge, remembered, autofillKey]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
-    setError(null);
-    setLoading(true);
-    try {
-      if (challenge) {
-        const u = await verifyTwoFactor(challenge, code.trim());
-        await finish(u.role);
-      } else {
-        const res = await login(email.trim(), password);
-        if ('twoFactor' in res) setChallenge(res.challengeToken);
-        else await finish(res.user.role);
+    if (challenge) {
+      setError(null);
+      setLoading('2fa');
+      try {
+        await finish(await verifyTwoFactor(challenge, code.trim()), pendingMethod.current);
+      } catch (err) {
+        setError(errorMessage(err));
+      } finally {
+        setLoading(null);
       }
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setLoading(false);
+      return;
     }
+    await run('password', () => login(email.trim(), password));
   };
 
-  const google = async (idToken: string) => {
+  const notYou = () => {
+    forgetRememberedLogin(audience);
+    setRemembered(null);
+    setEmail('');
+    setPassword('');
     setError(null);
-    setLoading(true);
-    try {
-      const res = await loginWithGoogle(idToken);
-      if ('twoFactor' in res) setChallenge(res.challengeToken);
-      else await finish(res.user.role);
-    } catch (err) {
-      setError(errorMessage(err));
-    } finally {
-      setLoading(false);
-    }
   };
 
-  const isAdmin = audience === 'admin';
   const forgot = isAdmin ? '/admin/mot-de-passe-oublie' : '/mot-de-passe-oublie';
+  const featuredPasskey = passkeys && !!remembered?.hasPasskey;
+  const greeting = remembered?.firstName ? t(`Bonjour ${remembered.firstName}`, `Hello ${remembered.firstName}`) : t('Bon retour parmi nous', 'Welcome back');
 
   return (
     <AuthShell
       audience={audience}
-      title={challenge ? t('Vérification en deux étapes', 'Two-step verification') : isAdmin ? t('Espace administration', 'Admin area') : t('Bon retour parmi nous', 'Welcome back')}
-      subtitle={challenge ? t("Saisissez le code à 6 chiffres de votre application d'authentification.", 'Enter the 6-digit code from your authenticator app.') : isAdmin ? t('Connectez-vous pour gérer la boutique.', 'Sign in to manage the shop.') : t('Connectez-vous pour suivre vos commandes et vos rendez-vous.', 'Sign in to follow your orders and appointments.')}
+      title={challenge ? t('Vérification en deux étapes', 'Two-step verification') : isAdmin ? t('Espace administration', 'Admin area') : remembered ? greeting : t('Bon retour parmi nous', 'Welcome back')}
+      subtitle={challenge ? t("Saisissez le code à 6 chiffres de votre application d'authentification.", 'Enter the 6-digit code from your authenticator app.') : isAdmin ? t('Connectez-vous pour gérer la boutique.', 'Sign in to manage the shop.') : t('Suivez vos commandes et vos rendez-vous.', 'Follow your orders and appointments.')}
     >
-      <form onSubmit={submit} className="space-y-4">
+      <div className="space-y-4">
         <FormError message={error} />
+
         <AnimatePresence mode="wait" initial={false}>
           {challenge ? (
-            <motion.div key="2fa" initial={{ opacity: 0, x: 24 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -24 }} className="space-y-4">
+            <motion.form key="2fa" onSubmit={submit} initial={{ opacity: 0, x: 24 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: -24 }} className="space-y-4">
               <Field label={t('Code de sécurité', 'Security code')} htmlFor="code">
                 <input
                   id="code"
@@ -134,55 +288,120 @@ export function LoginView({ audience }: { audience: Audience }) {
                   placeholder="······"
                 />
               </Field>
-              <Button type="submit" className="w-full" loading={loading} disabled={code.length !== 6} icon={ShieldAlert}>
+              <Button type="submit" className="w-full" loading={loading === '2fa'} disabled={code.length !== 6} icon={ShieldAlert}>
                 {t('Valider', 'Verify')}
               </Button>
               <button type="button" className="mx-auto block text-sm text-muted hover:text-primary" onClick={() => { setChallenge(null); setCode(''); setError(null); }}>
                 {t('← Revenir', '← Go back')}
               </button>
-            </motion.div>
+            </motion.form>
           ) : (
             <motion.div key="credentials" initial={{ opacity: 0, x: -24 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 24 }} className="space-y-4">
-              <Field label={t('Adresse e-mail', 'Email address')} htmlFor="email">
-                <Input id="email" type="email" autoComplete="email" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="vous@exemple.fr" />
-              </Field>
-              <Field label={t('Mot de passe', 'Password')} htmlFor="password">
-                <PasswordInput id="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} />
-              </Field>
-              <div className="flex justify-end">
-                <Link href={forgot} className="text-sm text-primary hover:underline">
-                  {t('Mot de passe oublié ?', 'Forgot your password?')}
-                </Link>
-              </div>
-              <Button type="submit" className="w-full" loading={loading} icon={KeyRound}>
-                {t('Se connecter', 'Sign in')}
-              </Button>
+              {/* Compte reconnu : carte « C'est bien vous ? » */}
+              <AnimatePresence initial={false}>
+                {remembered && (
+                  <motion.div
+                    key="me"
+                    initial={{ opacity: 0, y: -8, scale: 0.98 }}
+                    animate={{ opacity: 1, y: 0, scale: 1 }}
+                    exit={{ opacity: 0, height: 0, marginBottom: -16 }}
+                    className="card-soft flex items-center gap-3 overflow-hidden rounded-2xl p-3"
+                  >
+                    <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary font-heading text-lg font-semibold uppercase text-on-primary">
+                      {(remembered.firstName || remembered.email).charAt(0)}
+                    </span>
+                    <div className="min-w-0 flex-1">
+                      <p className="truncate text-sm font-medium">{remembered.firstName ?? t('Votre compte', 'Your account')}</p>
+                      <p className="truncate text-xs text-muted">{remembered.email}</p>
+                    </div>
+                    <button type="button" onClick={notYou} className="flex shrink-0 items-center gap-1 rounded-full px-2.5 py-1.5 text-xs font-medium text-primary transition hover:bg-primary/10">
+                      <UserRoundX className="h-3.5 w-3.5" />
+                      {t("Ce n'est pas vous ?", 'Not you?')}
+                    </button>
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              {featuredPasskey && (
+                <>
+                  <PasskeyButton featured label={t(`Continuer avec ${bioLabel}`, `Continue with ${bioLabel}`)} loading={loading === 'passkey'} disabled={busy} onClick={() => run('passkey', () => loginWithPasskey())} />
+                  <OrDivider label={t('ou mot de passe', 'or password')} />
+                </>
+              )}
+
+              <form onSubmit={submit} className="space-y-3">
+                {remembered ? (
+                  // Champ caché : les gestionnaires de mots de passe savent ainsi pour quel compte remplir
+                  <input type="email" name="email" autoComplete="username" value={email} readOnly className="sr-only" tabIndex={-1} aria-hidden />
+                ) : (
+                  <Field label={t('Adresse e-mail', 'Email address')} htmlFor="email">
+                    <Input id="email" name="email" type="email" inputMode="email" autoComplete="username webauthn" required value={email} onChange={(e) => setEmail(e.target.value)} placeholder="vous@exemple.fr" />
+                  </Field>
+                )}
+                <div>
+                  <div className="mb-1.5 flex items-baseline justify-between gap-3">
+                    <label className="label mb-0" htmlFor="password">
+                      {t('Mot de passe', 'Password')}
+                    </label>
+                    <Link href={remembered ? `${forgot}?email=${encodeURIComponent(remembered.email)}` : forgot} className="text-xs font-medium text-primary hover:underline">
+                      {t('Oublié ?', 'Forgot?')}
+                    </Link>
+                  </div>
+                  <PasswordInput id="password" name="password" autoComplete="current-password" required value={password} onChange={(e) => setPassword(e.target.value)} autoFocus={!!remembered && !featuredPasskey} />
+                </div>
+                <Button type="submit" className="w-full" loading={loading === 'password'} disabled={busy && loading !== 'password'} icon={KeyRound}>
+                  {t('Se connecter', 'Sign in')}
+                </Button>
+              </form>
+
+              {passkeys && !featuredPasskey && (
+                <PasskeyButton featured={false} label={t(`Se connecter avec ${bioLabel || "une clé d'accès"}`, `Sign in with ${bioLabel || 'a passkey'}`)} loading={loading === 'passkey'} disabled={busy} onClick={() => run('passkey', () => loginWithPasskey())} />
+              )}
+
+              {!isAdmin && (
+                <SocialButtons
+                  text="signin_with"
+                  disabled={busy}
+                  onError={setError}
+                  onGoogle={(idToken) => run('google', () => loginWithGoogle(idToken))}
+                  onApple={(idToken, name) => run('apple', () => loginWithApple(idToken, name))}
+                />
+              )}
             </motion.div>
           )}
         </AnimatePresence>
-      </form>
-      {!isAdmin && !challenge && (
-        <div className="mt-6">
-          <GoogleButton onToken={google} disabled={loading} text="signin_with" />
-        </div>
-      )}
-      {!isAdmin && !challenge && (
-        <p className="mt-8 text-center text-sm text-muted">
-          {t('Pas encore de compte ?', 'No account yet?')}{' '}
-          <Link href={next ? `/inscription?next=${encodeURIComponent(next)}` : '/inscription'} className="font-medium text-primary hover:underline">
-            {t('Créer mon compte', 'Create my account')}
-          </Link>
-        </p>
-      )}
+
+        {!isAdmin && !challenge && (
+          <p className="pt-1 text-center text-sm text-muted">
+            {t('Pas encore de compte ?', 'No account yet?')}{' '}
+            <Link href={next ? `/inscription?next=${encodeURIComponent(next)}` : '/inscription'} className="font-medium text-primary hover:underline">
+              {t('Créer mon compte', 'Create my account')}
+            </Link>
+          </p>
+        )}
+      </div>
     </AuthShell>
   );
+}
+
+/** Création silencieuse d'une passkey après une connexion par mot de passe enregistré (si le navigateur le permet) */
+async function autoUpgrade(): Promise<boolean> {
+  try {
+    if (!passkeysSupported()) return false;
+    const caps = await getBrowserCapabilities().catch(() => null);
+    if (caps?.conditionalCreate !== 'supported') return false;
+    await createPasskey({ auto: true });
+    return true;
+  } catch {
+    return false;
+  }
 }
 
 // ─── Inscription ────────────────────────────────────────────────────────────
 
 export function RegisterView() {
   const { t } = useI18n();
-  const { register, loginWithGoogle, status, user } = useAuth();
+  const { register, loginWithGoogle, loginWithApple, status, user } = useAuth();
   const router = useRouter();
   const params = useSearchParams();
   const next = safeNext(params.get('next'));
@@ -204,7 +423,8 @@ export function RegisterView() {
     if (!f.terms) return setError(t("Veuillez accepter les conditions d'utilisation.", 'Please accept the terms of use.'));
     setLoading(true);
     try {
-      await register({ email: f.email.trim(), password: f.password, firstName: f.firstName.trim(), lastName: f.lastName.trim(), civility: f.civility || undefined, phone: f.phone.trim() || undefined, marketingConsent: f.marketing });
+      const u = await register({ email: f.email.trim(), password: f.password, firstName: f.firstName.trim(), lastName: f.lastName.trim(), civility: f.civility || undefined, phone: f.phone.trim() || undefined, marketingConsent: f.marketing });
+      rememberLogin('customer', { email: u.email, firstName: u.firstName, method: 'password' });
       router.replace(next ?? '/compte?bienvenue=1');
     } catch (err) {
       setError(errorMessage(err));
@@ -212,13 +432,14 @@ export function RegisterView() {
     }
   };
 
-  const google = async (idToken: string) => {
+  const social = async (method: 'google' | 'apple', action: () => Promise<{ user: PublicUser } | { twoFactor: true; challengeToken: string }>) => {
     setError(null);
     setLoading(true);
     try {
-      const res = await loginWithGoogle(idToken);
-      if ('twoFactor' in res) router.replace(`/connexion${next ? `?next=${encodeURIComponent(next)}` : ''}`);
-      else router.replace(ADMIN_ROLES.includes(res.user.role) ? '/admin' : (next ?? '/compte?bienvenue=1'));
+      const res = await action();
+      if ('twoFactor' in res) return router.replace(`/connexion${next ? `?next=${encodeURIComponent(next)}` : ''}`);
+      rememberLogin('customer', { email: res.user.email, firstName: res.user.firstName, method });
+      router.replace(ADMIN_ROLES.includes(res.user.role) ? '/admin' : (next ?? '/compte?bienvenue=1'));
     } catch (err) {
       setError(errorMessage(err));
       setLoading(false);
@@ -268,10 +489,10 @@ export function RegisterView() {
           {t('Créer mon compte', 'Create my account')}
         </Button>
       </form>
-      <div className="mt-6">
-        <GoogleButton onToken={google} disabled={loading} text="signup_with" />
+      <div className="mt-5">
+        <SocialButtons text="signup_with" disabled={loading} onError={setError} onGoogle={(idToken) => social('google', () => loginWithGoogle(idToken))} onApple={(idToken, name) => social('apple', () => loginWithApple(idToken, name))} />
       </div>
-      <p className="mt-8 text-center text-sm text-muted">
+      <p className="mt-6 text-center text-sm text-muted">
         {t('Déjà un compte ?', 'Already have an account?')}{' '}
         <Link href={next ? `/connexion?next=${encodeURIComponent(next)}` : '/connexion'} className="font-medium text-primary hover:underline">
           {t('Me connecter', 'Sign in')}
@@ -285,7 +506,9 @@ export function RegisterView() {
 
 export function ForgotPasswordView({ audience }: { audience: Audience }) {
   const { t } = useI18n();
-  const [email, setEmail] = useState('');
+  const params = useSearchParams();
+  // Pré-rempli depuis la page de connexion (compte reconnu sur cet appareil)
+  const [email, setEmail] = useState(() => params.get('email') ?? '');
   const [sent, setSent] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);

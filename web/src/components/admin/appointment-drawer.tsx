@@ -3,14 +3,14 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, CalendarClock, Check, CheckCheck, ExternalLink, Mail, Phone, RotateCcw, UserX, X } from 'lucide-react';
+import { Ban, CalendarClock, Check, CheckCheck, CreditCard, ExternalLink, Mail, Pencil, Phone, RotateCcw, UserX, X } from 'lucide-react';
 import { ApiError, api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useI18n } from '@/lib/i18n';
-import { appointmentStatusMeta } from '@/lib/status';
+import { appointmentStatusMeta, onSiteMethodLabel } from '@/lib/status';
 import { useSite } from '@/lib/theme';
 import { zoned, zonedToDate } from '@/lib/tz';
-import type { Appointment } from '@/lib/types';
+import type { Appointment, OnSiteMethod } from '@/lib/types';
 import { Button } from '@/components/ui/button';
 import { Badge, Skeleton } from '@/components/ui/feedback';
 import { Checkbox, Field, Input, MoneyInput, Textarea } from '@/components/ui/form';
@@ -41,7 +41,7 @@ export function AppointmentDrawer({ id, onClose }: { id: string | null; onClose:
   const toast = useToast();
   const confirm = useConfirm();
   const { can } = useAuth();
-  const [modal, setModal] = useState<null | 'decline' | 'cancel' | 'move' | 'refund'>(null);
+  const [modal, setModal] = useState<null | 'decline' | 'cancel' | 'move' | 'refund' | 'complete' | 'on-site'>(null);
   const [notes, setNotes] = useState<string | null>(null);
 
   const { data: a, isLoading } = useQuery({ queryKey: ['admin', 'appointment', id], queryFn: () => api.get<Detail>(`/admin/agenda/appointments/${id}`), enabled: !!id });
@@ -50,6 +50,7 @@ export function AppointmentDrawer({ id, onClose }: { id: string | null; onClose:
     qc.invalidateQueries({ queryKey: ['admin', 'appointment', id] });
     qc.invalidateQueries({ queryKey: ['admin', 'to-process'] });
     qc.invalidateQueries({ queryKey: ['admin', 'dashboard'] });
+    qc.invalidateQueries({ queryKey: ['admin', 'appointments-history'] });
   };
   const act = useMutation({ mutationFn: (fn: () => Promise<unknown>) => fn(), onSuccess: () => { toast.success(t('Rendez-vous mis à jour', 'Appointment updated')); setModal(null); refresh(); }, onError: (e) => toast.error(errorMessage(e)) });
   const saveNotes = useMutation({ mutationFn: (v: string) => api.patch(`/admin/agenda/appointments/${id}/notes`, { adminNotes: v }), onSuccess: () => { toast.success(t('Note enregistrée', 'Note saved')); setNotes(null); refresh(); }, onError: (e) => toast.error(errorMessage(e)) });
@@ -58,6 +59,8 @@ export function AppointmentDrawer({ id, onClose }: { id: string | null; onClose:
   const open = a && ['PENDING', 'CONFIRMED'].includes(a.status);
   // Payé en ligne et pas encore rendu : remboursable à la main (geste commercial, échec du remboursement automatique…)
   const refundable = a ? a.depositPaidCents - a.depositRefundedCents : 0;
+  // Clôture possible dès qu'il est confirmé, ou s'il est passé sans avoir été validé
+  const closable = a && (a.status === 'CONFIRMED' || (a.status === 'PENDING' && new Date(a.endAt).getTime() < Date.now()));
 
   return (
     <>
@@ -80,8 +83,16 @@ export function AppointmentDrawer({ id, onClose }: { id: string | null; onClose:
               <Info label={a.paymentMode === 'FREE' ? t('Paiement', 'Payment') : a.paymentMode === 'FULL' ? t('Paiement en ligne', 'Online payment') : t('Acompte réglé', 'Deposit paid')}>{a.paymentMode === 'FREE' ? t(`Sur place · ${money(a.priceCents)}`, `On site · ${money(a.priceCents)}`) : `${money(a.depositPaidCents - a.depositRefundedCents)} / ${money(a.depositCents)}`}</Info>
               <Info label={t('Reste à payer', 'Balance')}>{money(a.balanceCents)}</Info>
               {a.depositRefundedCents > 0 && <Info label={t('Remboursé', 'Refunded')}>{money(a.depositRefundedCents)}</Info>}
+              {a.status === 'COMPLETED' && <Info label={t('Encaissé au salon', 'Collected on site')}>{a.onSitePaidCents ? `${money(a.onSitePaidCents)} · ${onSiteMethodLabel(a.onSiteMethod, t)}` : money(0)}</Info>}
+              {(a.collectedCents ?? 0) > 0 && <Info label={t('Total encaissé', 'Total collected')}><span className="text-ok">{money(a.collectedCents ?? 0)}</span></Info>}
               <Info label={t('Créé le', 'Created')}>{dateTime(a.createdAt)}</Info>
+              {a.completedAt && <Info label={t('Réalisé le', 'Completed on')}>{dateTime(a.completedAt)}</Info>}
             </dl>
+            {a.status === 'COMPLETED' && (
+              <div className="-mt-3 flex justify-end">
+                <Button size="sm" variant="ghost" icon={Pencil} onClick={() => setModal('on-site')}>{t("Modifier l'encaissement", 'Edit payment')}</Button>
+              </div>
+            )}
 
             <div className="space-y-2 rounded-3xl border border-line p-4">
               <p className="font-semibold">{a.customerName}</p>
@@ -107,7 +118,7 @@ export function AppointmentDrawer({ id, onClose }: { id: string | null; onClose:
 
             <div className="flex flex-col gap-2 border-t border-line pt-4">
               {a.status === 'PENDING' && <div className="grid grid-cols-2 gap-2"><Button icon={Check} loading={act.isPending} onClick={() => act.mutate(() => api.post(`/admin/agenda/appointments/${a.id}/confirm`))}>{t('Confirmer', 'Confirm')}</Button><Button variant="outline" icon={X} onClick={() => setModal('decline')}>{t('Refuser', 'Decline')}</Button></div>}
-              {a.status === 'CONFIRMED' && <div className="grid grid-cols-2 gap-2"><Button icon={CheckCheck} loading={act.isPending} onClick={() => act.mutate(() => api.patch(`/admin/agenda/appointments/${a.id}/status`, { status: 'COMPLETED' }))}>{t('Réalisé', 'Completed')}</Button><Button variant="outline" icon={UserX} onClick={async () => { if (await confirm({ title: t('Marquer comme absence ?', 'Mark as no-show?') })) act.mutate(() => api.patch(`/admin/agenda/appointments/${a.id}/status`, { status: 'NO_SHOW' })); }}>{t('Absente', 'No-show')}</Button></div>}
+              {closable && <div className="grid grid-cols-2 gap-2"><Button icon={CheckCheck} onClick={() => setModal('complete')}>{t('Réalisé', 'Completed')}</Button><Button variant="outline" icon={UserX} onClick={async () => { if (await confirm({ title: t('Marquer comme absence ?', 'Mark as no-show?') })) act.mutate(() => api.patch(`/admin/agenda/appointments/${a.id}/status`, { status: 'NO_SHOW' })); }}>{t('Absente', 'No-show')}</Button></div>}
               {open && <div className="grid grid-cols-2 gap-2"><Button variant="outline" icon={CalendarClock} onClick={() => setModal('move')}>{t('Déplacer', 'Move')}</Button><Button variant="danger" icon={Ban} onClick={() => setModal('cancel')}>{t('Annuler', 'Cancel')}</Button></div>}
               {refundable > 0 && !open && <Button variant="outline" icon={RotateCcw} onClick={() => setModal('refund')}>{t(`Rembourser (jusqu’à ${money(refundable)})`, `Refund (up to ${money(refundable)})`)}</Button>}
             </div>
@@ -118,6 +129,10 @@ export function AppointmentDrawer({ id, onClose }: { id: string | null; onClose:
       {a && <DeclineModal open={modal === 'decline'} onClose={() => setModal(null)} onSubmit={(reason) => act.mutate(() => api.post(`/admin/agenda/appointments/${a.id}/decline`, { reason: reason || undefined }))} loading={act.isPending} />}
       {a && <CancelModal open={modal === 'cancel'} onClose={() => setModal(null)} hasDeposit={a.depositPaidCents - a.depositRefundedCents > 0} loading={act.isPending} onSubmit={(body) => act.mutate(() => api.post(`/admin/agenda/appointments/${a.id}/cancel`, body))} />}
       {a && <RefundModal open={modal === 'refund'} onClose={() => setModal(null)} max={refundable} loading={act.isPending} onSubmit={(amountCents) => act.mutate(() => api.post(`/admin/agenda/appointments/${a.id}/refund`, { amountCents }))} />}
+      {a && <PaymentModal key={`${a.id}-${modal}`} mode={modal === 'on-site' ? 'edit' : 'complete'} open={modal === 'complete' || modal === 'on-site'} onClose={() => setModal(null)} appointment={a} loading={act.isPending}
+        onSubmit={(collectedCents, method) => act.mutate(() => modal === 'on-site'
+          ? api.patch(`/admin/agenda/appointments/${a.id}/on-site-payment`, { collectedCents, method })
+          : api.patch(`/admin/agenda/appointments/${a.id}/status`, { status: 'COMPLETED', collectedCents, method }))} />}
       {a && <MoveModal open={modal === 'move'} onClose={() => setModal(null)} appointment={a} tz={tz} onDone={() => { setModal(null); refresh(); }} />}
     </>
   );
@@ -200,6 +215,62 @@ function MoveModal({ open, onClose, appointment, tz, onDone }: { open: boolean; 
       <div className="space-y-4">
         <Field label={t('Nouvelle date et heure', 'New date and time')}><Input type="datetime-local" step={900} value={current} onChange={(e) => setValue(e.target.value)} /></Field>
         <Checkbox checked={notify} onChange={setNotify} label={t('Prévenir la cliente', 'Notify the customer')} />
+      </div>
+    </Modal>
+  );
+}
+
+/**
+ * Clôture d'une prestation : ce qui a été encaissé au salon entre dans le chiffre d'affaires du jour.
+ * Pré-rempli avec le solde restant ; modifiable (prix final « à partir de », supplément, geste commercial…).
+ */
+function PaymentModal({ open, onClose, onSubmit, appointment: a, loading, mode }: { open: boolean; onClose: () => void; onSubmit: (cents: number, method: OnSiteMethod) => void; appointment: Detail; loading: boolean; mode: 'complete' | 'edit' }) {
+  const { t, money } = useI18n();
+  const paidOnline = Math.max(0, a.depositPaidCents - a.depositRefundedCents);
+  const initial = mode === 'edit' ? a.onSitePaidCents ?? 0 : a.balanceCents;
+  const [cents, setCents] = useState<number | null>(initial);
+  const [method, setMethod] = useState<OnSiteMethod>(a.onSiteMethod ?? 'CARD');
+  const amount = cents ?? 0;
+  const methods: { v: OnSiteMethod; label: string }[] = [
+    { v: 'CARD', label: t('Carte', 'Card') },
+    { v: 'CASH', label: t('Espèces', 'Cash') },
+    { v: 'TRANSFER', label: t('Virement', 'Transfer') },
+    { v: 'OTHER', label: t('Autre', 'Other') },
+  ];
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={mode === 'edit' ? t("Modifier l'encaissement au salon", 'Edit on-site payment') : t('Prestation réalisée', 'Service completed')}
+      footer={<><Button variant="outline" onClick={onClose}>{t('Retour', 'Back')}</Button><Button icon={CheckCheck} loading={loading} onClick={() => onSubmit(amount, method)}>{mode === 'edit' ? t('Enregistrer', 'Save') : t('Clôturer', 'Close')}</Button></>}
+    >
+      <div className="space-y-4">
+        <div className="grid grid-cols-3 gap-2 text-center">
+          <div className="rounded-2xl bg-soft/70 p-3"><p className="text-xs text-muted">{t('Prix', 'Price')}</p><p className="font-semibold">{money(a.priceCents)}</p></div>
+          <div className="rounded-2xl bg-soft/70 p-3"><p className="text-xs text-muted">{t('Payé en ligne', 'Paid online')}</p><p className="font-semibold">{money(paidOnline)}</p></div>
+          <div className="rounded-2xl bg-primary/10 p-3"><p className="text-xs text-muted">{t('Encaissé ici', 'Collected here')}</p><p className="font-semibold text-primary">{money(amount)}</p></div>
+        </div>
+        <Field label={t('Montant encaissé au salon', 'Amount collected on site')} hint={t('Mettez 0 si la cliente avait tout réglé en ligne.', 'Enter 0 if everything was paid online.')}>
+          <MoneyInput cents={cents} onChange={setCents} />
+        </Field>
+        <div className="flex flex-wrap gap-2">
+          {[a.balanceCents, 0].filter((v, i, arr) => arr.indexOf(v) === i).map((v) => (
+            <button key={v} type="button" onClick={() => setCents(v)} className={`rounded-full border px-3 py-1 text-xs font-medium transition ${amount === v ? 'border-primary bg-primary/10 text-primary' : 'border-line hover:border-primary'}`}>{v === 0 ? t('Rien au salon', 'Nothing on site') : `${t('Solde', 'Balance')} · ${money(v)}`}</button>
+          ))}
+        </div>
+        {amount > 0 && (
+          <div>
+            <p className="label">{t('Moyen de paiement', 'Payment method')}</p>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4">
+              {methods.map((m) => (
+                <button key={m.v} type="button" onClick={() => setMethod(m.v)} className={`flex items-center justify-center gap-1.5 rounded-2xl border px-3 py-2 text-sm font-medium transition ${method === m.v ? 'border-primary bg-primary/10 text-primary' : 'border-line hover:border-primary'}`}>
+                  {m.v === 'CARD' && <CreditCard className="h-4 w-4" />}{m.label}
+                </button>
+              ))}
+            </div>
+          </div>
+        )}
+        <p className="text-xs text-muted">{t("Ce montant est ajouté au chiffre d'affaires du jour.", "This amount is added to today's revenue.")}</p>
       </div>
     </Modal>
   );

@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Post, Req, Res, UnauthorizedException } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Req, Res, UnauthorizedException } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Throttle } from '@nestjs/throttler';
 import { ApiTags } from '@nestjs/swagger';
@@ -7,11 +7,16 @@ import { PrismaService } from '../../prisma/prisma.service';
 import { ClientIp, CurrentUser, Public } from '../../common/decorators';
 import type { AppRequest, AuthUser } from '../../common/types';
 import { AuthResult, AuthService, toPublicUser } from './auth.service';
+import { PasskeyService } from './passkey.service';
 import {
+  AppleLoginDto,
   ChangePasswordDto,
   EmailDto,
   GoogleLoginDto,
   LoginDto,
+  PasskeyLoginDto,
+  PasskeyRegisterDto,
+  PasskeyRenameDto,
   RefreshDto,
   RegisterDto,
   ResetPasswordDto,
@@ -27,6 +32,7 @@ const REFRESH_COOKIE = 'dasma_rt';
 export class AuthController {
   constructor(
     private readonly auth: AuthService,
+    private readonly passkeys: PasskeyService,
     private readonly prisma: PrismaService,
     private readonly config: ConfigService,
   ) {}
@@ -57,6 +63,64 @@ export class AuthController {
     const result = await this.auth.verifyTwoFactorChallenge(dto.challengeToken, dto.code, { ip, userAgent: req.headers['user-agent'] });
     return this.respond(req, res, result);
   }
+
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @HttpCode(200)
+  @Post('apple')
+  async apple(@Req() req: AppRequest, @Body() dto: AppleLoginDto, @ClientIp() ip: string, @Res({ passthrough: true }) res: Response) {
+    const result = await this.auth.loginWithApple(req.tenant!, dto.idToken, { ip, userAgent: req.headers['user-agent'] }, dto);
+    if ('twoFactorRequired' in result) return result;
+    return this.respond(req, res, result);
+  }
+
+  // ─── Clés d'accès (passkeys : Face ID, empreinte) ─────────────────────────
+
+  @Public()
+  @Throttle({ default: { limit: 20, ttl: 60_000 } })
+  @HttpCode(200)
+  @Post('passkey/login/options')
+  passkeyLoginOptions(@Req() req: AppRequest) {
+    return this.passkeys.loginOptions(req);
+  }
+
+  @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @HttpCode(200)
+  @Post('passkey/login')
+  async passkeyLogin(@Req() req: AppRequest, @Body() dto: PasskeyLoginDto, @ClientIp() ip: string, @Res({ passthrough: true }) res: Response) {
+    const result = await this.passkeys.login(req.tenant, dto.challengeToken, dto.response, { ip, userAgent: req.headers['user-agent'] }, dto.cartToken);
+    return this.respond(req, res, result);
+  }
+
+  @HttpCode(200)
+  @Post('passkey/register/options')
+  passkeyRegisterOptions(@Req() req: AppRequest, @CurrentUser() user: AuthUser) {
+    return this.passkeys.registrationOptions(req, user.id);
+  }
+
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
+  @Post('passkey/register')
+  passkeyRegister(@Req() req: AppRequest, @CurrentUser() user: AuthUser, @Body() dto: PasskeyRegisterDto) {
+    return this.passkeys.register(req, user.id, dto.challengeToken, dto.response, dto.name);
+  }
+
+  @Get('passkeys')
+  listPasskeys(@CurrentUser() user: AuthUser) {
+    return this.passkeys.list(user.id);
+  }
+
+  @Patch('passkeys/:id')
+  renamePasskey(@CurrentUser() user: AuthUser, @Param('id') id: string, @Body() dto: PasskeyRenameDto) {
+    return this.passkeys.rename(user.id, id, dto.name);
+  }
+
+  @Delete('passkeys/:id')
+  removePasskey(@CurrentUser() user: AuthUser, @Param('id') id: string) {
+    return this.passkeys.remove(user.id, id);
+  }
+
+  // ───────────────────────────────────────────────────────────────────────────
 
   @Public()
   @HttpCode(200)

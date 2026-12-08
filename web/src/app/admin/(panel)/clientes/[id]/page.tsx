@@ -23,7 +23,7 @@ interface Detail extends CustomerRow {
   loyaltyPoints: number;
   addresses: Address[];
   orders: { id: string; number: string; status: string; paymentStatus: string; totalCents: number; createdAt: string }[];
-  appointments: { id: string; number: string; startAt: string; status: string; priceCents: number; service: { name: Localized } }[];
+  appointments: { id: string; number: string; startAt: string; status: string; priceCents: number; collectedCents?: number; service: { name: Localized } }[];
   appointmentSummary: { total: number; completed: number; noShows: number; cancelled: number };
   reviewsCount: number;
 }
@@ -64,7 +64,7 @@ export default function CustomerPage({ params }: { params: Promise<{ id: string 
             {!c.appointments.length ? <p className="p-5 text-sm text-muted">{t('Aucun rendez-vous.', 'No appointments.')}</p> : (
               <ul className="divide-y divide-line/70">
                 {c.appointments.map((a) => { const m = appointmentStatusMeta(a.status, t); return (
-                  <li key={a.id}><Link href={`/admin/agenda?open=${a.id}`} className="flex items-center gap-3 px-5 py-3 transition hover:bg-soft/60"><span className="min-w-0 flex-1"><span className="block truncate font-medium">{L(a.service.name)}</span><span className="text-xs text-muted">{dateTime(a.startAt)}</span></span><Badge tone={m.tone}>{m.label}</Badge><span className="w-20 text-right">{money(a.priceCents)}</span></Link></li>
+                  <li key={a.id}><Link href={`/admin/agenda?open=${a.id}`} className="flex items-center gap-3 px-5 py-3 transition hover:bg-soft/60"><span className="min-w-0 flex-1"><span className="block truncate font-medium">{L(a.service.name)}</span><span className="text-xs text-muted">{dateTime(a.startAt)}</span></span><Badge tone={m.tone}>{m.label}</Badge><span className="w-24 text-right"><span className="block">{money(a.priceCents)}</span>{!!a.collectedCents && <span className="block text-xs text-ok">{t('encaissé', 'collected')} {money(a.collectedCents)}</span>}</span></Link></li>
                 ); })}
               </ul>
             )}
