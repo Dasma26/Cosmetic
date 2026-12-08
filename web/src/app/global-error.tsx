@@ -1,16 +1,18 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import { isChunkError, reloadOnce, tryRecover } from '@/components/resilience';
+import { isChunkError, reloadOnce, reportClientError } from '@/components/resilience';
 
-/** Dernier filet (erreur dans la mise en page racine) : un rechargement automatique, puis un écran minimal avec les détails. */
+/** Dernier filet (erreur dans la mise en page racine) : rechargement automatique si version périmée, sinon écran minimal avec les détails. */
 export default function GlobalError({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
-  const [recovering, setRecovering] = useState(true);
+  const chunk = isChunkError(error);
+  const [recovering, setRecovering] = useState(chunk);
   useEffect(() => {
     console.error(error);
-    const reloading = isChunkError(error) ? reloadOnce() : tryRecover();
-    if (!reloading) setRecovering(false);
-  }, [error]);
+    reportClientError(error, chunk ? 'chunk' : 'global', error?.digest);
+    // Rechargement automatique uniquement pour une version périmée de l'application
+    if (chunk && !reloadOnce()) setRecovering(false);
+  }, [error, chunk]);
   const details = [error?.message || String(error), error?.digest ? `digest: ${error.digest}` : ''].filter(Boolean).join('\n');
   return (
     <html lang="fr">

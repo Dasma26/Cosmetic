@@ -19,7 +19,9 @@ export function Providers({ children }: { children: ReactNode }) {
           queries: {
             staleTime: 30_000,
             refetchOnWindowFocus: false,
-            retry: (count, error) => !(error instanceof ApiError && error.status < 500) && count < 2,
+            // Erreur 4xx (droits, introuvable…) : inutile d'insister. Exception : 429 « trop de requêtes », on patiente.
+            retry: (count, error) => (error instanceof ApiError && error.status < 500 && error.status !== 429 ? false : count < 2),
+            retryDelay: (count, error) => (error instanceof ApiError && error.status === 429 ? 4000 * (count + 1) : Math.min(1000 * 2 ** count, 8000)),
           },
         },
       }),

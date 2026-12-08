@@ -1,28 +1,44 @@
 'use client';
 
-import { useEffect, useState } from 'react';
-import { Check, Copy, RefreshCw } from 'lucide-react';
-import { isChunkError, reloadOnce, tryRecover } from '@/components/resilience';
+import { startTransition, useEffect, useState } from 'react';
+import { useRouter } from 'next/navigation';
+import { Check, Copy, RefreshCw, RotateCcw } from 'lucide-react';
+import { isChunkError, reloadOnce, reportClientError } from '@/components/resilience';
 
 /**
  * Page d'erreur affichée à la place d'un écran « mort ».
- * 1. Se rétablit seule : un rechargement complet (dernière version de l'application) avant tout affichage.
- * 2. Si l'erreur persiste : boutons Réessayer / Recharger + détails techniques copiables (pour le support).
+ * - Version périmée de l'application (fichier introuvable) : un seul rechargement automatique.
+ * - Toute autre erreur : panneau immédiat, sans rechargement surprise (rien n'est perdu),
+ *   « Réessayer » relance la page sans recharger le navigateur, détails copiables pour le support.
+ * Chaque erreur est signalée à l'API pour retrouver sa cause.
  */
 export function ErrorPanel({ error, reset }: { error: Error & { digest?: string }; reset: () => void }) {
-  const [recovering, setRecovering] = useState(true);
+  const router = useRouter();
+  const chunk = isChunkError(error);
+  const [recovering, setRecovering] = useState(chunk);
   const [copied, setCopied] = useState(false);
+  const [retrying, setRetrying] = useState(false);
 
   useEffect(() => {
     console.error(error);
-    const reloading = isChunkError(error) ? reloadOnce() : tryRecover();
-    if (!reloading) setRecovering(false);
-  }, [error]);
+    reportClientError(error, chunk ? 'chunk' : 'boundary', error?.digest);
+    if (chunk && !reloadOnce()) setRecovering(false);
+  }, [error, chunk]);
 
   const fr = typeof navigator === 'undefined' || !navigator.language.startsWith('en');
-  const details = [error?.message || String(error), error?.digest ? `digest: ${error.digest}` : '', typeof location !== 'undefined' ? `page: ${location.pathname}` : '']
+  const details = [error?.message || String(error), error?.digest ? `digest: ${error.digest}` : '', typeof location !== 'undefined' ? `page: ${location.pathname}` : '', `heure: ${new Date().toLocaleString()}`]
     .filter(Boolean)
     .join('\n');
+
+  const retry = () => {
+    setRetrying(true);
+    // Données serveur rafraîchies puis nouvelle tentative d'affichage, sans recharger le navigateur
+    startTransition(() => {
+      router.refresh();
+      reset();
+    });
+    setTimeout(() => setRetrying(false), 1200);
+  };
 
   const copy = async () => {
     try {
@@ -47,9 +63,12 @@ export function ErrorPanel({ error, reset }: { error: Error & { digest?: string 
     <div className="mx-auto flex min-h-[50vh] max-w-md flex-col items-center justify-center gap-4 px-6 py-16 text-center">
       <span className="grid h-14 w-14 place-items-center rounded-full bg-primary/10 text-primary"><RefreshCw className="h-6 w-6" /></span>
       <h1 className="font-heading text-2xl font-semibold">{fr ? 'Petit contretemps' : 'Something went wrong'}</h1>
-      <p className="text-sm text-muted">{fr ? 'Cette page ne s’est pas chargée correctement (connexion instable ou mise à jour en cours). Vos données ne sont pas perdues.' : 'This page did not load properly (unstable connection or an update in progress). Your data is safe.'}</p>
+      <p className="text-sm text-muted">{fr ? 'Cette partie de la page n’a pas pu s’afficher. Vos données ne sont pas perdues : réessayez, cela suffit le plus souvent.' : 'This part of the page could not be displayed. Your data is safe: try again, it usually works.'}</p>
       <div className="flex flex-wrap justify-center gap-3">
-        <button type="button" className="btn btn-primary" onClick={() => reset()}>{fr ? 'Réessayer' : 'Try again'}</button>
+        <button type="button" className="btn btn-primary" onClick={retry} disabled={retrying}>
+          <RotateCcw className={retrying ? 'h-4 w-4 animate-spin' : 'h-4 w-4'} />
+          {fr ? 'Réessayer' : 'Try again'}
+        </button>
         <button type="button" className="btn btn-outline" onClick={() => window.location.reload()}>{fr ? 'Recharger la page' : 'Reload the page'}</button>
       </div>
       <details className="w-full rounded-2xl border border-line bg-soft/40 px-4 py-2 text-left text-xs text-muted">

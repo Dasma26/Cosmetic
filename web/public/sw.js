@@ -1,10 +1,19 @@
 /* Service worker : application installable (PWA), mode hors ligne et notifications push. */
-const VERSION = 'v3';
+const VERSION = 'v4';
+
+// En développement (localhost) les fichiers /_next/static ne sont PAS versionnés : les garder en cache
+// servirait un vieux code mélangé au nouveau (« reading 'call' », boutons morts…). Le service worker
+// s'y désinstalle donc de lui-même et vide ses caches.
+const IS_LOCAL = ['localhost', '127.0.0.1', '[::1]'].includes(self.location.hostname) || self.location.hostname.endsWith('.localhost');
 const STATIC_CACHE = `static-${VERSION}`;
 const PAGES_CACHE = `pages-${VERSION}`;
 const OFFLINE_URL = '/hors-ligne';
 
 self.addEventListener('install', (event) => {
+  if (IS_LOCAL) {
+    event.waitUntil(self.skipWaiting());
+    return;
+  }
   event.waitUntil(
     caches
       .open(PAGES_CACHE)
@@ -15,6 +24,17 @@ self.addEventListener('install', (event) => {
 });
 
 self.addEventListener('activate', (event) => {
+  if (IS_LOCAL) {
+    event.waitUntil(
+      caches
+        .keys()
+        .then((keys) => Promise.all(keys.map((k) => caches.delete(k))))
+        .then(() => self.registration.unregister())
+        .then(() => self.clients.matchAll({ type: 'window' }))
+        .then((clients) => clients.forEach((c) => c.navigate(c.url).catch(() => undefined))),
+    );
+    return;
+  }
   event.waitUntil(
     caches
       .keys()
@@ -33,6 +53,7 @@ const isDynamic = (url) => url.pathname.startsWith('/api/') || url.pathname.star
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET') return;
+  if (IS_LOCAL) return;
   const url = new URL(req.url);
   if (url.origin !== self.location.origin || isDynamic(url)) return;
 
@@ -52,7 +73,9 @@ self.addEventListener('fetch', (event) => {
         if (hit) return hit;
         // Une seule reprise en cas de coupure réseau brève (mobile) : évite un fichier manquant et une page « morte »
         const res = await fetch(req).catch(() => new Promise((r) => setTimeout(r, 800)).then(() => fetch(req)));
-        if (res.ok) cache.put(req, res.clone());
+        // Jamais de page d'erreur HTML en cache à la place d'un fichier JS/CSS (sinon « Unexpected token '<' » à vie)
+        const type = res.headers.get('content-type') || '';
+        if (res.ok && !type.includes('text/html')) cache.put(req, res.clone());
         return res;
       }),
     );

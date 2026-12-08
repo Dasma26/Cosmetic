@@ -68,8 +68,19 @@ export function PwaProvider({ children }: { children: ReactNode }) {
 
   // Service worker : hors ligne + mise à jour silencieuse (production uniquement, pour ne pas gêner le développement)
   useEffect(() => {
-    if (process.env.NODE_ENV !== 'production' || !('serviceWorker' in navigator)) return;
-    const register = () => navigator.serviceWorker.register('/sw.js').catch(() => undefined);
+    if (!('serviceWorker' in navigator)) return;
+    const local = /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname) || location.hostname.endsWith('.localhost');
+    if (process.env.NODE_ENV !== 'production' || local) {
+      // Un service worker resté d'un ancien `next start` servirait de vieux fichiers à `next dev` : on le retire
+      navigator.serviceWorker
+        .getRegistrations()
+        .then((regs) => Promise.all(regs.map((r) => r.unregister())))
+        .then(() => ('caches' in window ? caches.keys().then((keys) => Promise.all(keys.map((k) => caches.delete(k)))) : undefined))
+        .catch(() => undefined);
+      return;
+    }
+    // updateViaCache « none » : le navigateur revérifie toujours sw.js (pas de vieille version gardée en cache HTTP)
+    const register = () => navigator.serviceWorker.register('/sw.js', { updateViaCache: 'none' }).catch(() => undefined);
     if (document.readyState === 'complete') void register();
     else window.addEventListener('load', register, { once: true });
   }, []);
