@@ -327,6 +327,18 @@ export const DEFAULT_EMAIL_TEMPLATES: DefaultTemplate[] = [
     },
   },
   {
+    key: 'admin.payment.alert',
+    subject: { fr: '⚠️ Paiement : {{title}}', en: '⚠️ Payment: {{title}}' },
+    html: {
+      fr: `<h1>{{title}}</h1><p>{{message}}</p>{{#if amountCents}}<p>Montant concerné : <strong>{{money amountCents}}</strong></p>{{/if}}{{#button adminUrl}}Ouvrir le dossier{{/button}}`,
+      en: `<h1>{{title}}</h1><p>{{message}}</p>{{#if amountCents}}<p>Amount: <strong>{{money amountCents}}</strong></p>{{/if}}{{#button adminUrl}}Open the record{{/button}}`,
+    },
+    push: {
+      fr: { title: '⚠️ {{title}}', body: '{{message}}' },
+      en: { title: '⚠️ {{title}}', body: '{{message}}' },
+    },
+  },
+  {
     key: 'admin.stock.low',
     subject: { fr: '⚠️ Stock bas : {{productName}}', en: '⚠️ Low stock: {{productName}}' },
     html: {

@@ -249,8 +249,21 @@ function eventLabel(type: string, data: Record<string, unknown> | null, t: (fr: 
       return t('Colis corrigé', 'Parcel updated');
     case 'DELIVERED':
       return t('Livrée', 'Delivered');
+    case 'CREATED':
+      return t('Commande créée', 'Order created');
     case 'REFUND':
-      return t('Remboursement effectué', 'Refund issued');
+    case 'REFUNDED': {
+      const amount = typeof data?.amountCents === 'number' ? ` · ${((data.amountCents as number) / 100).toFixed(2).replace('.', ',')} €` : '';
+      return data?.external ? t(`Remboursement fait depuis Stripe${amount}`, `Refund made in Stripe${amount}`) : t(`Remboursement effectué${amount}`, `Refund issued${amount}`);
+    }
+    case 'REFUND_FAILED':
+      return t('⚠️ Remboursement automatique échoué : à refaire avec « Rembourser »', '⚠️ Automatic refund failed: use “Refund”');
+    case 'PAYMENT_FAILED':
+      return t('Paiement refusé par la banque', 'Payment declined');
+    case 'PAYMENT_MISMATCH':
+      return t('⚠️ Montant encaissé différent du total : vérifier dans Stripe', '⚠️ Amount received differs from total: check Stripe');
+    case 'DISPUTE_OPENED':
+      return t('⚠️ Paiement contesté par la cliente (litige bancaire)', '⚠️ Payment disputed (chargeback)');
     case 'CANCELLED':
       return t('Commande annulée', 'Order cancelled');
     case 'RETURN_REQUESTED':

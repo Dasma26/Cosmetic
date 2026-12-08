@@ -50,6 +50,7 @@ const TRANSACTIONAL = new Set(['orders', 'appointments', 'account', 'system']);
 /** Permission nécessaire pour qu'une collaboratrice reçoive une alerte admin */
 const ADMIN_PERMISSION_BY_PREFIX: Record<string, string> = {
   'admin.order': 'orders',
+  'admin.payment': 'orders',
   'admin.appointment': 'agenda',
   'admin.stock': 'catalog',
   'admin.review': 'catalog',

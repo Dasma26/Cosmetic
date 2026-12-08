@@ -190,7 +190,7 @@ export default function AppointmentDetailPage({ params }: { params: Promise<{ id
         open={cancelOpen}
         onClose={() => setCancelOpen(false)}
         title={t('Annuler ce rendez-vous ?', 'Cancel this appointment?')}
-        description={a.canCancelFree ? (a.policy.depositRefundableOnCancel ? t('Votre acompte sera remboursé.', 'Your deposit will be refunded.') : undefined) : t(`Le délai gratuit de ${a.policy.cancelNoticeHours} h est dépassé : l'acompte peut être conservé.`, `The free ${a.policy.cancelNoticeHours} h window has passed: the deposit may be kept.`)}
+        description={a.canCancelFree ? (a.policy.depositRefundableOnCancel ? t('Votre acompte sera remboursé.', 'Your deposit will be refunded.') : undefined) : t(`Le délai gratuit de ${a.policy.cancelNoticeHours} h est dépassé : l'acompte est conservé, et toute somme payée au-delà vous est remboursée.`, `The free ${a.policy.cancelNoticeHours} h window has passed: the deposit is kept and anything paid above it is refunded.`)}
         footer={
           <>
             <Button variant="outline" onClick={() => setCancelOpen(false)}>

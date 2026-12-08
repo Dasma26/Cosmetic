@@ -6,6 +6,7 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { ChevronDown, ChevronLeft, ChevronRight, Clock, Flower2, Gem, Gift, Headset, Heart, Leaf, Droplet, Send, ShieldCheck, Sparkles, Star, Sun, Truck, X, type LucideIcon } from 'lucide-react';
 import { api, errorMessage } from '@/lib/api';
 import { cx } from '@/lib/format';
+import { sanitizeHtml } from '@/lib/sanitize';
 import { useI18n } from '@/lib/i18n';
 import type { FaqItem, GalleryEntry, PublicService } from '@/lib/shop-types';
 import { Field, Input, Textarea } from '@/components/ui/form';
@@ -51,14 +52,8 @@ export function SectionTitle({ eyebrow, title, text, align = 'center', className
   );
 }
 
-/** Contenu HTML saisi dans l'administration : on retire tout ce qui est exécutable. */
-export function sanitizeHtml(html: string): string {
-  return html
-    .replace(/<\s*(script|style|iframe|object|embed|link|meta|form)[^>]*>[\s\S]*?<\s*\/\s*\1\s*>/gi, '')
-    .replace(/<\s*(script|style|iframe|object|embed|link|meta|form)[^>]*\/?>/gi, '')
-    .replace(/\son\w+\s*=\s*("[^"]*"|'[^']*'|[^\s>]+)/gi, '')
-    .replace(/(href|src)\s*=\s*("|')\s*javascript:[^"']*\2/gi, '$1="#"');
-}
+/** Contenu HTML saisi dans l'administration : nettoyé par liste blanche (voir lib/sanitize) */
+export { sanitizeHtml };
 
 export function SafeHtml({ html, className }: { html: string; className?: string }) {
   return <div className={cx('rich', className)} dangerouslySetInnerHTML={{ __html: sanitizeHtml(html) }} />;

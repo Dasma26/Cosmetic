@@ -11,6 +11,8 @@ import { StripeService } from '../payments/stripe.service';
  * Webhook Stripe (POST /webhooks/stripe) — signature vérifiée sur le corps brut.
  * Les paiements sont rattachés à leur commande / rendez-vous via les métadonnées du PaymentIntent.
  * Tous les traitements sont idempotents : Stripe peut renvoyer le même événement plusieurs fois.
+ * Événements à cocher dans Stripe (Développeurs → Webhooks) : payment_intent.succeeded,
+ * payment_intent.payment_failed, charge.refunded, charge.dispute.created.
  */
 @ApiExcludeController()
 @Public()
@@ -43,6 +45,25 @@ export class WebhooksController {
         await this.onSucceeded(pi);
         break;
       }
+      case 'charge.refunded': {
+        // Remboursement fait depuis le tableau de bord Stripe (ou le nôtre, déjà compté) : on aligne la commande / le rendez-vous
+        const charge = event.data.object as Stripe.Charge;
+        const pi = typeof charge.payment_intent === 'string' ? charge.payment_intent : charge.payment_intent?.id;
+        if (pi) {
+          const isOrder = await this.orders.syncStripeRefund(pi, charge.amount_refunded);
+          if (!isOrder) await this.booking.syncStripeRefund(pi, charge.amount_refunded);
+        }
+        break;
+      }
+      case 'charge.dispute.created': {
+        const dispute = event.data.object as Stripe.Dispute;
+        const pi = typeof dispute.payment_intent === 'string' ? dispute.payment_intent : dispute.payment_intent?.id;
+        if (pi) {
+          const isOrder = await this.orders.onDispute(pi, dispute.amount, dispute.reason);
+          if (!isOrder) await this.booking.onDispute(pi, dispute.amount, dispute.reason);
+        }
+        break;
+      }
       case 'payment_intent.payment_failed': {
         const pi = event.data.object as Stripe.PaymentIntent;
         if (pi.metadata?.type === 'order' && pi.metadata.orderId) {
@@ -59,8 +80,10 @@ export class WebhooksController {
 
   private async onSucceeded(pi: Stripe.PaymentIntent) {
     const { type, orderId, appointmentId } = pi.metadata ?? {};
-    if (type === 'order' && orderId) return this.orders.markPaid(orderId, pi.id);
-    if (type === 'appointment' && appointmentId) return this.booking.markDepositPaid(appointmentId, pi.id);
+    // Montant réellement encaissé : contrôlé face au total attendu
+    const received = { amountCents: pi.amount_received ?? pi.amount, currency: pi.currency };
+    if (type === 'order' && orderId) return this.orders.markPaid(orderId, pi.id, received);
+    if (type === 'appointment' && appointmentId) return this.booking.markDepositPaid(appointmentId, pi.id, received);
     this.logger.debug(`PaymentIntent ${pi.id} sans métadonnées reconnues`);
   }
 }

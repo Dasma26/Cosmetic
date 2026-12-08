@@ -61,7 +61,7 @@ export class BookingService {
     // Paiement choisi par la cliente : rien en ligne (sur place), acompte du montant de son choix, ou totalité
     const dueCents = this.amountDueNow(quote, dto, tenant.currency);
     const needsDeposit = dueCents > 0;
-    if (needsDeposit && !this.stripe.enabled && !this.stripe.simulationAllowed) {
+    if (needsDeposit && !this.stripe.enabled && !this.stripe.simulationAllowedFor(user.role)) {
       throw new ServiceUnavailableException('Le paiement en ligne n’est pas encore activé sur ce site. Merci de réessayer plus tard.');
     }
     const holdMinutes = settings.booking.holdMinutes;
@@ -154,29 +154,35 @@ export class BookingService {
     return Math.min(amount, quote.priceCents);
   }
 
-  /** Mode développement sans Stripe */
-  async simulateDeposit(tenantId: string, id: string, userId: string) {
-    if (!this.stripe.simulationAllowed) throw new ForbiddenException('Le paiement test est désactivé : configurez Stripe ou ajoutez PAYMENT_SIMULATION=true sur le serveur pour la démonstration.');
-    const a = await this.prisma.appointment.findFirst({ where: { id, tenantId, userId } });
+  /** Paiement simulé (sans Stripe) : développement, ou démonstration par l'équipe en production — jamais pour une cliente */
+  async simulateDeposit(tenantId: string, id: string, user: AuthUser) {
+    if (!this.stripe.simulationAllowedFor(user.role)) throw new ForbiddenException('Le paiement test est désactivé : le paiement en ligne doit passer par Stripe.');
+    const a = await this.prisma.appointment.findFirst({ where: { id, tenantId, userId: user.id, status: 'PENDING_PAYMENT' } });
     if (!a) throw new NotFoundException('Rendez-vous introuvable');
     await this.markDepositPaid(a.id, `sim_${a.id}`);
     return { paid: true };
   }
 
-  /** Webhook Stripe : acompte réglé — idempotent */
-  async markDepositPaid(appointmentId: string, paymentIntentId?: string) {
+  /** Webhook Stripe : acompte (ou totalité) réglé — idempotent, même avec deux livraisons simultanées */
+  async markDepositPaid(appointmentId: string, paymentIntentId?: string, received?: { amountCents: number; currency: string }) {
     const a = await this.prisma.appointment.findUnique({ where: { id: appointmentId }, include: INCLUDE });
     if (!a) return;
     const tenant = await this.tenants.getById(a.tenantId);
     const settings = await this.tenants.getSettings(a.tenantId);
     const nextStatus = settings.booking.autoConfirm ? 'CONFIRMED' : 'PENDING';
 
+    if (received && (received.amountCents < a.depositCents || received.currency.toUpperCase() !== tenant.currency.toUpperCase())) {
+      this.logger.error(`Montant encaissé incohérent pour ${a.number} : ${received.amountCents} ${received.currency} au lieu de ${a.depositCents}`);
+      await this.alertAdmins(a, 'Montant encaissé incohérent', `Le rendez-vous ${a.number} a reçu ${received.amountCents / 100} ${received.currency.toUpperCase()} au lieu de l'acompte attendu : vérifiez le paiement dans Stripe.`, received.amountCents);
+      return;
+    }
+
     if (a.status === 'PENDING_PAYMENT') {
-      await this.prisma.appointment.update({
-        where: { id: a.id },
+      const claim = await this.prisma.appointment.updateMany({
+        where: { id: a.id, status: 'PENDING_PAYMENT' },
         data: { status: nextStatus, depositPaidCents: a.depositCents, holdExpiresAt: null, stripePaymentIntentId: paymentIntentId ?? a.stripePaymentIntentId },
       });
-      await this.afterBooked(a.id);
+      if (claim.count) await this.afterBooked(a.id);
       return;
     }
     if (a.status === 'CANCELLED' && a.depositPaidCents === 0) {
@@ -214,8 +220,25 @@ export class BookingService {
     const free = this.isFreeCancel(a, settings.booking.cancelNoticeHours);
     // Politique configurable : annulation à temps → acompte remboursé (ou conservé selon le réglage) ; hors délai → acompte conservé
     const refund = free && settings.booking.depositRefundableOnCancel;
-    await this.cancelInternal(a, { by: 'CUSTOMER', reason, refund, notify: true });
-    return { cancelled: true, depositRefunded: refund && a.depositPaidCents > 0, freeCancellation: free, presented: await this.presentOne(a.id) };
+    // Conformément aux CGV, seul l'ACOMPTE reste acquis : si la cliente a payé plus (ex. la totalité), l'excédent lui est rendu
+    const partial = refund ? 0 : await this.refundableAboveDeposit(a);
+    await this.cancelInternal(a, { by: 'CUSTOMER', reason, refund, refundCents: partial, notify: true });
+    return {
+      cancelled: true,
+      depositRefunded: (refund && a.depositPaidCents > 0) || partial > 0,
+      partialRefundCents: partial,
+      freeCancellation: free,
+      presented: await this.presentOne(a.id),
+    };
+  }
+
+  /** Montant payé en ligne au-delà de l'acompte de la prestation (rendu lors d'une annulation où l'acompte est conservé) */
+  private async refundableAboveDeposit(a: AppointmentFull): Promise<number> {
+    const kept = a.depositPaidCents - a.depositRefundedCents;
+    if (kept <= 0 || a.priceCents <= 0) return 0;
+    const policy = await this.services.policy(a.tenantId);
+    const retained = this.services.suggestedDeposit(a.service, a.priceCents, policy);
+    return Math.max(0, kept - retained);
   }
 
   async rescheduleByCustomer(tenant: Tenant, userId: string, id: string, startAtIso: string) {
@@ -253,13 +276,30 @@ export class BookingService {
   }
 
   /** Annulation commune : libère le créneau, rembourse l'acompte si demandé, prévient la cliente, relance la liste d'attente */
-  private async cancelInternal(a: AppointmentFull, opts: { by: 'CUSTOMER' | 'ADMIN' | 'SYSTEM'; reason?: string; refund: boolean; notify: boolean; declined?: boolean }) {
-    await this.prisma.appointment.update({ where: { id: a.id }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelReason: opts.reason ?? null, holdExpiresAt: null } });
+  private async cancelInternal(a: AppointmentFull, opts: { by: 'CUSTOMER' | 'ADMIN' | 'SYSTEM'; reason?: string; refund: boolean; refundCents?: number; notify: boolean; declined?: boolean }) {
+    // Verrou : deux annulations simultanées (double clic, deux onglets) ne remboursent pas deux fois
+    const claim = await this.prisma.appointment.updateMany({
+      where: { id: a.id, status: a.status },
+      data: { status: 'CANCELLED', cancelledAt: new Date(), cancelReason: opts.reason ?? null, holdExpiresAt: null },
+    });
+    if (!claim.count) throw new ConflictException('Ce rendez-vous vient d’être modifié. Actualisez la page.');
     if (a.status === 'PENDING_PAYMENT' && a.stripePaymentIntentId) {
       const tenant = await this.tenants.getById(a.tenantId);
       await this.stripe.cancelPaymentIntent(a.stripePaymentIntentId, tenant.stripeAccountId);
     }
-    const refunded = opts.refund && a.depositPaidCents > 0 ? await this.refundDeposit(a.id) : 0;
+    let refunded = 0;
+    const partial = !opts.refund && opts.refundCents && opts.refundCents > 0 ? opts.refundCents : 0;
+    if ((opts.refund && a.depositPaidCents > 0) || partial > 0) {
+      try {
+        refunded = await this.refundDeposit(a.id, partial || undefined);
+      } catch (e) {
+        // Le rendez-vous reste annulé : l'équipe est prévenue pour rembourser depuis l'agenda
+        const msg = (e as Error).message;
+        this.logger.error(`Remboursement automatique impossible pour ${a.number} : ${msg}`);
+        await this.alertAdmins(a, `Remboursement à faire : ${a.number}`, `Le rendez-vous ${a.number} (${a.customerName}) a été annulé mais le remboursement automatique a échoué (${msg}). Remboursez-le depuis l'agenda.`, partial || a.depositPaidCents - a.depositRefundedCents);
+        if (opts.by === 'ADMIN') throw new ServiceUnavailableException(`Rendez-vous annulé, mais le remboursement a échoué : ${msg}. Réessayez avec le bouton « Rembourser ».`);
+      }
+    }
     const fresh = await this.prisma.appointment.findUniqueOrThrow({ where: { id: a.id }, include: INCLUDE });
     if (opts.notify && a.status !== 'PENDING_PAYMENT') {
       await this.notifyCustomer(fresh, opts.declined ? 'appointment.declined' : 'appointment.cancelled', { reason: opts.reason, refundCents: refunded });
@@ -270,16 +310,60 @@ export class BookingService {
     await this.notifyWaitlist(a.tenantId, a.serviceId, a.startAt);
   }
 
-  private async refundDeposit(appointmentId: string): Promise<number> {
+  /**
+   * Rembourse tout ce qui a été payé en ligne et pas encore rendu (ou `amountCents` au plus).
+   * Verrou optimiste posé AVANT l'appel à Stripe, libéré si Stripe refuse : jamais deux remboursements.
+   */
+  private async refundDeposit(appointmentId: string, amountCents?: number): Promise<number> {
     const a = await this.prisma.appointment.findUniqueOrThrow({ where: { id: appointmentId } });
-    const refundable = a.depositPaidCents - a.depositRefundedCents;
+    const refundable = Math.min(a.depositPaidCents - a.depositRefundedCents, amountCents ?? Number.MAX_SAFE_INTEGER);
     if (refundable <= 0) return 0;
-    if (this.stripe.enabled && a.stripePaymentIntentId && !a.stripePaymentIntentId.startsWith('sim_')) {
-      const tenant = await this.tenants.getById(a.tenantId);
-      await this.stripe.refund(a.stripePaymentIntentId, refundable, { appointmentId: a.id, nonce: String(a.depositRefundedCents) }, tenant.stripeAccountId);
+    const after = a.depositRefundedCents + refundable;
+    const claim = await this.prisma.appointment.updateMany({ where: { id: a.id, depositRefundedCents: a.depositRefundedCents }, data: { depositRefundedCents: after } });
+    if (!claim.count) throw new ConflictException('Un remboursement est déjà en cours sur ce rendez-vous. Actualisez la page.');
+    if (a.stripePaymentIntentId && !a.stripePaymentIntentId.startsWith('sim_')) {
+      try {
+        if (!this.stripe.enabled) throw new ServiceUnavailableException('Stripe n’est pas configuré sur le serveur');
+        const tenant = await this.tenants.getById(a.tenantId);
+        await this.stripe.refund(a.stripePaymentIntentId, refundable, { appointmentId: a.id, nonce: String(a.depositRefundedCents) }, tenant.stripeAccountId);
+      } catch (e) {
+        await this.prisma.appointment.updateMany({ where: { id: a.id, depositRefundedCents: after }, data: { depositRefundedCents: a.depositRefundedCents } });
+        throw e;
+      }
     }
-    await this.prisma.appointment.update({ where: { id: a.id }, data: { depositRefundedCents: { increment: refundable } } });
     return refundable;
+  }
+
+  /** Remboursement manuel depuis l'agenda (geste commercial, échec du remboursement automatique, annulation tardive…) */
+  async adminRefund(tenantId: string, id: string, amountCents?: number) {
+    const a = await this.prisma.appointment.findFirst({ where: { id, tenantId }, include: INCLUDE });
+    if (!a) throw new NotFoundException('Rendez-vous introuvable');
+    if (a.depositPaidCents - a.depositRefundedCents <= 0) throw new BadRequestException('Aucun paiement en ligne à rembourser sur ce rendez-vous');
+    // La cliente reçoit le reçu de remboursement de Stripe (e-mail automatique si activé dans Stripe)
+    await this.refundDeposit(a.id, amountCents);
+    return this.adminGet(tenantId, id);
+  }
+
+  /** Webhook `charge.refunded` : remboursement fait depuis le tableau de bord Stripe → on aligne le rendez-vous */
+  async syncStripeRefund(paymentIntentId: string, refundedOnStripeCents: number) {
+    const a = await this.prisma.appointment.findUnique({ where: { stripePaymentIntentId: paymentIntentId } });
+    if (!a) return;
+    const target = Math.min(refundedOnStripeCents, a.depositPaidCents);
+    if (target > a.depositRefundedCents) {
+      await this.prisma.appointment.updateMany({ where: { id: a.id, depositRefundedCents: a.depositRefundedCents }, data: { depositRefundedCents: target } });
+    }
+  }
+
+  /** Webhook `charge.dispute.created` : contestation bancaire → alerte immédiate */
+  async onDispute(paymentIntentId: string, amountCents: number, reason: string) {
+    const a = await this.prisma.appointment.findUnique({ where: { stripePaymentIntentId: paymentIntentId } });
+    if (!a) return;
+    await this.alertAdmins(a, `Paiement contesté : ${a.number}`, `${a.customerName} a contesté son paiement auprès de sa banque (motif : ${reason}). Répondez depuis le tableau de bord Stripe avant la date limite.`, amountCents);
+  }
+
+  /** Alerte « paiement » à l'équipe (e-mail + notification) */
+  private async alertAdmins(a: { id: string; tenantId: string }, title: string, message: string, amountCents?: number) {
+    await this.notifications.notifyAdmins(a.tenantId, 'admin.payment.alert', { title, message, amountCents }, { url: `/admin/agenda?rdv=${a.id}` });
   }
 
   /** Libère les créneaux dont l'acompte n'a pas été réglé à temps (tâche planifiée) */

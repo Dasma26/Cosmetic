@@ -32,6 +32,17 @@ export class StripeService {
     return flag || this.config.get('NODE_ENV') !== 'production';
   }
 
+  /**
+   * La simulation est-elle permise pour CET utilisateur ?
+   * En production, jamais pour une cliente ou un invité (sinon commande « payée » sans payer) :
+   * seulement l'équipe (démonstration), et seulement si PAYMENT_SIMULATION=true.
+   */
+  simulationAllowedFor(role?: string | null) {
+    if (!this.simulationAllowed) return false;
+    if (this.config.get('NODE_ENV') !== 'production') return true;
+    return role === 'ADMIN' || role === 'STAFF' || role === 'SUPER_ADMIN';
+  }
+
   get publishableKey() {
     return this.config.get<string>('STRIPE_PUBLISHABLE_KEY') || null;
   }

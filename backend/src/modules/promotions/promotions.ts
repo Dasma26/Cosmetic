@@ -66,7 +66,13 @@ export class PromotionsService {
   }
 
   async redeem(tx: Prisma.TransactionClient, promoId: string, data: { email: string; userId?: string | null; orderId: string }) {
-    await tx.promoCode.update({ where: { id: promoId }, data: { usedCount: { increment: 1 } } });
+    // Plafond respecté même si deux commandes utilisent le dernier code au même instant
+    const promo = await tx.promoCode.findUniqueOrThrow({ where: { id: promoId }, select: { maxUses: true } });
+    const res = await tx.promoCode.updateMany({
+      where: { id: promoId, ...(promo.maxUses ? { usedCount: { lt: promo.maxUses } } : {}) },
+      data: { usedCount: { increment: 1 } },
+    });
+    if (!res.count) throw new BadRequestException('Ce code promo vient d’atteindre son nombre maximal d’utilisations');
     await tx.promoRedemption.create({ data: { promoId, email: data.email.toLowerCase(), userId: data.userId, orderId: data.orderId } });
   }
 

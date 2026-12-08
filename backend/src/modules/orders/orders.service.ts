@@ -169,7 +169,7 @@ export class OrdersService {
     }
 
     if (!this.stripe.enabled) {
-      if (!this.stripe.simulationAllowed) {
+      if (!this.stripe.simulationAllowedFor(user?.role)) {
         await this.cancel(tenant.id, order.id, { refund: false, notify: false, by: 'SYSTEM', reason: 'Paiement indisponible' }).catch(() => undefined);
         throw new ServiceUnavailableException('Le paiement en ligne n’est pas encore activé sur ce site. Merci de réessayer plus tard.');
       }
@@ -208,23 +208,42 @@ export class OrdersService {
     }
   }
 
-  /** Mode développement sans Stripe : valide le paiement d'une commande */
-  async simulatePayment(tenantId: string, orderId: string, userId?: string) {
-    if (!this.stripe.simulationAllowed) throw new ForbiddenException('Le paiement test est désactivé : configurez Stripe ou ajoutez PAYMENT_SIMULATION=true sur le serveur pour la démonstration.');
-    const order = await this.prisma.order.findFirst({ where: { id: orderId, tenantId, ...(userId ? { userId } : {}) } });
+  /**
+   * Paiement simulé (sans Stripe) : développement, ou démonstration par l'équipe en production
+   * (PAYMENT_SIMULATION=true). Jamais pour une cliente ou un invité en production.
+   */
+  async simulatePayment(tenantId: string, orderId: string, user?: AuthUser) {
+    if (!this.stripe.simulationAllowedFor(user?.role)) throw new ForbiddenException('Le paiement test est désactivé : le paiement en ligne doit passer par Stripe.');
+    const staff = !!user && user.role !== 'CUSTOMER';
+    const order = await this.prisma.order.findFirst({ where: { id: orderId, tenantId, status: 'PENDING_PAYMENT', ...(staff ? {} : { userId: user?.id ?? null }) } });
     if (!order) throw new NotFoundException('Commande introuvable');
     await this.markPaid(order.id, `sim_${order.id}`);
     return { paid: true };
   }
 
-  /** Appelé par le webhook Stripe — idempotent */
-  async markPaid(orderId: string, paymentIntentId?: string) {
+  /**
+   * Appelé par le webhook Stripe — idempotent, même si Stripe livre l'événement deux fois en même temps.
+   * `received` : montant réellement encaissé, comparé au total de la commande.
+   */
+  async markPaid(orderId: string, paymentIntentId?: string, received?: { amountCents: number; currency: string }) {
     const order = await this.prisma.order.findUnique({ where: { id: orderId }, include: { items: true } });
     if (!order) return;
     if (['PAID', 'PARTIALLY_REFUNDED', 'REFUNDED'].includes(order.paymentStatus)) return;
+    if (received && (received.amountCents < order.totalCents || received.currency.toUpperCase() !== order.currency.toUpperCase())) {
+      this.logger.error(`Montant encaissé incohérent pour ${order.number} : ${received.amountCents} ${received.currency} au lieu de ${order.totalCents} ${order.currency}`);
+      await this.prisma.orderEvent.create({ data: { orderId: order.id, type: 'PAYMENT_MISMATCH', data: { receivedCents: received.amountCents, currency: received.currency } } }).catch(() => undefined);
+      await this.alertAdmins(order.tenantId, order.id, 'Montant encaissé incohérent', `La commande ${order.number} a reçu ${received.amountCents / 100} ${received.currency.toUpperCase()} au lieu du total attendu : vérifiez le paiement dans Stripe avant d'expédier.`, received.amountCents);
+      return;
+    }
     if (order.status === 'CANCELLED') return this.recoverCancelledPaid(order, paymentIntentId);
 
-    await this.prisma.$transaction(async (tx) => {
+    const claimed = await this.prisma.$transaction(async (tx) => {
+      // Verrou : une seule exécution passe (deux webhooks simultanés ne doublent ni e-mails ni ventes)
+      const claim = await tx.order.updateMany({
+        where: { id: order.id, status: { not: 'CANCELLED' }, paymentStatus: { notIn: ['PAID', 'PARTIALLY_REFUNDED', 'REFUNDED'] } },
+        data: { paymentStatus: 'PAID' },
+      });
+      if (!claim.count) return false;
       await tx.order.update({
         where: { id: order.id },
         data: {
@@ -243,8 +262,14 @@ export class OrdersService {
         await tx.cartItem.deleteMany({ where: { cartId: order.cartId } });
         await tx.cart.updateMany({ where: { id: order.cartId }, data: { promoCode: null } });
       }
+      return true;
     });
-    await this.afterPaid(order.id);
+    if (claimed) await this.afterPaid(order.id);
+  }
+
+  /** Alerte « paiement » à l'équipe (e-mail + notification) */
+  private async alertAdmins(tenantId: string, orderId: string, title: string, message: string, amountCents?: number) {
+    await this.notifications.notifyAdmins(tenantId, 'admin.payment.alert', { title, message, amountCents }, { url: `/admin/commandes/${orderId}` });
   }
 
   async markPaymentFailed(orderId: string, reason?: string) {
@@ -372,6 +397,9 @@ export class OrdersService {
     }
 
     const restockedVariants = await this.prisma.$transaction(async (tx) => {
+      // Verrou : deux annulations simultanées (double clic, deux onglets) ne remboursent pas deux fois
+      const claim = await tx.order.updateMany({ where: { id: order.id, status: order.status }, data: { status: 'CANCELLED' } });
+      if (!claim.count) throw new ConflictException('Cette commande vient d’être modifiée. Actualisez la page.');
       const variantIds = await this.releaseStock(tx, order);
       await tx.order.update({
         where: { id: order.id },
@@ -392,11 +420,24 @@ export class OrdersService {
     });
     await this.notifyRestocked(tenantId, restockedVariants);
 
-    if (wasPaid && opts.refund) await this.refundInternal(order.id, { reason: opts.reason ?? 'Annulation', restock: false, actorId: opts.actorId, silent: true });
+    let refundFailed = false;
+    if (wasPaid && opts.refund) {
+      try {
+        await this.refundInternal(order.id, { reason: opts.reason ?? 'Annulation', restock: false, actorId: opts.actorId, silent: true });
+      } catch (e) {
+        // La commande reste annulée : l'équipe est prévenue pour rembourser à la main (bouton « Rembourser »)
+        refundFailed = true;
+        const msg = (e as Error).message;
+        this.logger.error(`Remboursement automatique impossible pour ${order.number} : ${msg}`);
+        await this.prisma.orderEvent.create({ data: { orderId: order.id, type: 'REFUND_FAILED', data: { reason: msg.slice(0, 300) } } }).catch(() => undefined);
+        await this.alertAdmins(tenantId, order.id, `Remboursement à faire : ${order.number}`, `La commande ${order.number} a été annulée mais le remboursement automatique a échoué (${msg}). Remboursez-la depuis sa fiche.`, order.totalCents - order.refundedCents);
+        if (opts.by === 'ADMIN') throw new ServiceUnavailableException(`Commande annulée, mais le remboursement a échoué : ${msg}. Réessayez avec le bouton « Rembourser ».`);
+      }
+    }
 
     const full = await this.loadFull(order.id);
     if (opts.notify && order.paidAt) {
-      await this.notifyCustomer(full, 'order.cancelled', { reason: opts.reason }, { category: 'orders' });
+      await this.notifyCustomer(full, 'order.cancelled', { reason: opts.reason, refundPending: refundFailed }, { category: 'orders' });
     }
     if (opts.by === 'CUSTOMER') {
       await this.notifications.notifyAdmins(tenantId, 'admin.order.cancelled', { order: this.templateOrder(full), reason: opts.reason }, { url: `/admin/commandes/${order.id}` });
@@ -428,13 +469,24 @@ export class OrdersService {
     if (amount <= 0) throw new BadRequestException('Cette commande est déjà intégralement remboursée');
 
     const tenant = await this.tenants.getById(order.tenantId);
+    const refundedTotal = order.refundedCents + amount;
+    // Verrou optimiste : un seul remboursement à la fois (double clic, annulation simultanée…)
+    const claim = await this.prisma.order.updateMany({ where: { id: order.id, refundedCents: order.refundedCents }, data: { refundedCents: refundedTotal } });
+    if (!claim.count) throw new ConflictException('Un remboursement est déjà en cours sur cette commande. Actualisez la page.');
+
     let stripeRefundId: string | null = null;
-    if (this.stripe.enabled && order.stripePaymentIntentId && !order.stripePaymentIntentId.startsWith('sim_')) {
-      const refund = await this.stripe.refund(order.stripePaymentIntentId, amount, { orderId: order.id, nonce: String(order.refundedCents) }, tenant.stripeAccountId);
-      stripeRefundId = refund.id;
+    if (order.stripePaymentIntentId && !order.stripePaymentIntentId.startsWith('sim_')) {
+      try {
+        if (!this.stripe.enabled) throw new ServiceUnavailableException('Stripe n’est pas configuré sur le serveur');
+        const refund = await this.stripe.refund(order.stripePaymentIntentId, amount, { orderId: order.id, nonce: String(order.refundedCents) }, tenant.stripeAccountId);
+        stripeRefundId = refund.id;
+      } catch (e) {
+        // Rien n'a été remboursé : on libère le verrou
+        await this.prisma.order.updateMany({ where: { id: order.id, refundedCents: refundedTotal }, data: { refundedCents: order.refundedCents } });
+        throw e;
+      }
     }
 
-    const refundedTotal = order.refundedCents + amount;
     const full = refundedTotal >= order.totalCents;
     const restocked = await this.prisma.$transaction(async (tx) => {
       await tx.refund.create({ data: { orderId: order.id, amountCents: amount, reason: opts.reason, stripeRefundId, restock: opts.restock } });
@@ -454,6 +506,54 @@ export class OrdersService {
     const fresh = await this.loadFull(order.id);
     await this.invoices.createCreditNote(fresh, amount).catch((e) => this.logger.error(`Avoir impossible : ${(e as Error).message}`));
     if (!opts.silent) await this.notifyCustomer(fresh, 'order.refunded', { amountCents: amount }, { category: 'orders' });
+  }
+
+  /**
+   * Webhook `charge.refunded` : remboursement fait directement depuis le tableau de bord Stripe.
+   * Nos propres remboursements sont déjà comptés (verrou posé avant l'appel à Stripe) : seul l'écart est enregistré.
+   * Renvoie true si le paiement appartient à une commande.
+   */
+  async syncStripeRefund(paymentIntentId: string, refundedOnStripeCents: number): Promise<boolean> {
+    const order = await this.prisma.order.findUnique({ where: { stripePaymentIntentId: paymentIntentId } });
+    if (!order) return false;
+    const delta = Math.min(refundedOnStripeCents, order.totalCents) - order.refundedCents;
+    if (delta <= 0) return true;
+    const refundedTotal = order.refundedCents + delta;
+    const full = refundedTotal >= order.totalCents;
+    const done = await this.prisma.$transaction(async (tx) => {
+      const claim = await tx.order.updateMany({ where: { id: order.id, refundedCents: order.refundedCents }, data: { refundedCents: refundedTotal } });
+      if (!claim.count) return false;
+      await tx.refund.create({ data: { orderId: order.id, amountCents: delta, reason: 'Remboursement fait depuis Stripe' } });
+      await tx.order.update({
+        where: { id: order.id },
+        data: {
+          paymentStatus: full ? 'REFUNDED' : 'PARTIALLY_REFUNDED',
+          ...(full && !['CANCELLED', 'RETURNED'].includes(order.status) ? { status: 'REFUNDED' } : {}),
+          events: { create: { type: 'REFUNDED', data: { amountCents: delta, reason: 'Remboursement fait depuis Stripe', external: true } } },
+        },
+      });
+      return true;
+    });
+    if (!done) return true;
+    const fresh = await this.loadFull(order.id);
+    await this.invoices.createCreditNote(fresh, delta).catch((e) => this.logger.error(`Avoir impossible : ${(e as Error).message}`));
+    await this.notifyCustomer(fresh, 'order.refunded', { amountCents: delta }, { category: 'orders' });
+    return true;
+  }
+
+  /** Webhook `charge.dispute.created` : contestation bancaire (chargeback) → alerte immédiate */
+  async onDispute(paymentIntentId: string, amountCents: number, reason: string): Promise<boolean> {
+    const order = await this.prisma.order.findUnique({ where: { stripePaymentIntentId: paymentIntentId } });
+    if (!order) return false;
+    await this.prisma.orderEvent.create({ data: { orderId: order.id, type: 'DISPUTE_OPENED', data: { amountCents, reason } } });
+    await this.alertAdmins(
+      order.tenantId,
+      order.id,
+      `Paiement contesté : ${order.number}`,
+      `La cliente a contesté le paiement auprès de sa banque (motif : ${reason}). Répondez depuis le tableau de bord Stripe avant la date limite, avec la preuve d'expédition et la facture.`,
+      amountCents,
+    );
+    return true;
   }
 
   /** Libère le stock des commandes jamais payées (tâche planifiée toutes les 5 minutes) */

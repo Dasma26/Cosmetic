@@ -10,6 +10,7 @@ import { MediaService } from '../media/media.service';
 import { AvailabilityService } from './availability.service';
 import { BookingService } from './booking.service';
 import {
+  AdminRefundAppointmentDto,
   AdminCancelAppointmentDto,
   AdminCreateAppointmentDto,
   AdminDeclineDto,
@@ -119,7 +120,7 @@ export class BookingController {
   @Post('appointments/:id/simulate-deposit')
   @HttpCode(200)
   simulate(@TenantId() tenantId: string, @CurrentUser() user: AuthUser, @Param('id') id: string) {
-    return this.booking.simulateDeposit(tenantId, id, user.id);
+    return this.booking.simulateDeposit(tenantId, id, user);
   }
 
   /** Fichier calendrier : lien signé des e-mails (sans connexion) ou accès connecté */
@@ -219,6 +220,13 @@ export class AdminAgendaController {
   cancel(@TenantId() tenantId: string, @Param('id') id: string, @Body() dto: AdminCancelAppointmentDto) {
     return this.booking.adminCancel(tenantId, id, dto);
   }
+  /** Remboursement manuel (geste commercial, échec du remboursement automatique…) */
+  @Post('appointments/:id/refund')
+  @HttpCode(200)
+  refund(@TenantId() tenantId: string, @Param('id') id: string, @Body() dto: AdminRefundAppointmentDto) {
+    return this.booking.adminRefund(tenantId, id, dto.amountCents);
+  }
+
 
   @Patch('appointments/:id/status')
   status(@TenantId() tenantId: string, @Param('id') id: string, @Body() dto: AdminStatusDto) {

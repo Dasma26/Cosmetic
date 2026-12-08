@@ -3,7 +3,7 @@
 import { useState } from 'react';
 import Link from 'next/link';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Ban, CalendarClock, Check, CheckCheck, ExternalLink, Mail, Phone, UserX, X } from 'lucide-react';
+import { Ban, CalendarClock, Check, CheckCheck, ExternalLink, Mail, Phone, RotateCcw, UserX, X } from 'lucide-react';
 import { ApiError, api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useI18n } from '@/lib/i18n';
@@ -13,7 +13,7 @@ import { zoned, zonedToDate } from '@/lib/tz';
 import type { Appointment } from '@/lib/types';
 import { Button } from '@/components/ui/button';
 import { Badge, Skeleton } from '@/components/ui/feedback';
-import { Checkbox, Field, Input, Textarea } from '@/components/ui/form';
+import { Checkbox, Field, Input, MoneyInput, Textarea } from '@/components/ui/form';
 import { Drawer, Modal, useConfirm } from '@/components/ui/overlay';
 import { useToast } from '@/components/ui/toast';
 import { Info } from './bits';
@@ -41,7 +41,7 @@ export function AppointmentDrawer({ id, onClose }: { id: string | null; onClose:
   const toast = useToast();
   const confirm = useConfirm();
   const { can } = useAuth();
-  const [modal, setModal] = useState<null | 'decline' | 'cancel' | 'move'>(null);
+  const [modal, setModal] = useState<null | 'decline' | 'cancel' | 'move' | 'refund'>(null);
   const [notes, setNotes] = useState<string | null>(null);
 
   const { data: a, isLoading } = useQuery({ queryKey: ['admin', 'appointment', id], queryFn: () => api.get<Detail>(`/admin/agenda/appointments/${id}`), enabled: !!id });
@@ -56,6 +56,8 @@ export function AppointmentDrawer({ id, onClose }: { id: string | null; onClose:
 
   const m = a ? appointmentStatusMeta(a.status, t) : null;
   const open = a && ['PENDING', 'CONFIRMED'].includes(a.status);
+  // Payé en ligne et pas encore rendu : remboursable à la main (geste commercial, échec du remboursement automatique…)
+  const refundable = a ? a.depositPaidCents - a.depositRefundedCents : 0;
 
   return (
     <>
@@ -77,6 +79,7 @@ export function AppointmentDrawer({ id, onClose }: { id: string | null; onClose:
               <Info label={t('Prix', 'Price')}>{money(a.priceCents)}</Info>
               <Info label={a.paymentMode === 'FREE' ? t('Paiement', 'Payment') : a.paymentMode === 'FULL' ? t('Paiement en ligne', 'Online payment') : t('Acompte réglé', 'Deposit paid')}>{a.paymentMode === 'FREE' ? t(`Sur place · ${money(a.priceCents)}`, `On site · ${money(a.priceCents)}`) : `${money(a.depositPaidCents - a.depositRefundedCents)} / ${money(a.depositCents)}`}</Info>
               <Info label={t('Reste à payer', 'Balance')}>{money(a.balanceCents)}</Info>
+              {a.depositRefundedCents > 0 && <Info label={t('Remboursé', 'Refunded')}>{money(a.depositRefundedCents)}</Info>}
               <Info label={t('Créé le', 'Created')}>{dateTime(a.createdAt)}</Info>
             </dl>
 
@@ -106,6 +109,7 @@ export function AppointmentDrawer({ id, onClose }: { id: string | null; onClose:
               {a.status === 'PENDING' && <div className="grid grid-cols-2 gap-2"><Button icon={Check} loading={act.isPending} onClick={() => act.mutate(() => api.post(`/admin/agenda/appointments/${a.id}/confirm`))}>{t('Confirmer', 'Confirm')}</Button><Button variant="outline" icon={X} onClick={() => setModal('decline')}>{t('Refuser', 'Decline')}</Button></div>}
               {a.status === 'CONFIRMED' && <div className="grid grid-cols-2 gap-2"><Button icon={CheckCheck} loading={act.isPending} onClick={() => act.mutate(() => api.patch(`/admin/agenda/appointments/${a.id}/status`, { status: 'COMPLETED' }))}>{t('Réalisé', 'Completed')}</Button><Button variant="outline" icon={UserX} onClick={async () => { if (await confirm({ title: t('Marquer comme absence ?', 'Mark as no-show?') })) act.mutate(() => api.patch(`/admin/agenda/appointments/${a.id}/status`, { status: 'NO_SHOW' })); }}>{t('Absente', 'No-show')}</Button></div>}
               {open && <div className="grid grid-cols-2 gap-2"><Button variant="outline" icon={CalendarClock} onClick={() => setModal('move')}>{t('Déplacer', 'Move')}</Button><Button variant="danger" icon={Ban} onClick={() => setModal('cancel')}>{t('Annuler', 'Cancel')}</Button></div>}
+              {refundable > 0 && !open && <Button variant="outline" icon={RotateCcw} onClick={() => setModal('refund')}>{t(`Rembourser (jusqu’à ${money(refundable)})`, `Refund (up to ${money(refundable)})`)}</Button>}
             </div>
           </div>
         )}
@@ -113,6 +117,7 @@ export function AppointmentDrawer({ id, onClose }: { id: string | null; onClose:
 
       {a && <DeclineModal open={modal === 'decline'} onClose={() => setModal(null)} onSubmit={(reason) => act.mutate(() => api.post(`/admin/agenda/appointments/${a.id}/decline`, { reason: reason || undefined }))} loading={act.isPending} />}
       {a && <CancelModal open={modal === 'cancel'} onClose={() => setModal(null)} hasDeposit={a.depositPaidCents - a.depositRefundedCents > 0} loading={act.isPending} onSubmit={(body) => act.mutate(() => api.post(`/admin/agenda/appointments/${a.id}/cancel`, body))} />}
+      {a && <RefundModal open={modal === 'refund'} onClose={() => setModal(null)} max={refundable} loading={act.isPending} onSubmit={(amountCents) => act.mutate(() => api.post(`/admin/agenda/appointments/${a.id}/refund`, { amountCents }))} />}
       {a && <MoveModal open={modal === 'move'} onClose={() => setModal(null)} appointment={a} tz={tz} onDone={() => { setModal(null); refresh(); }} />}
     </>
   );
@@ -139,6 +144,34 @@ function CancelModal({ open, onClose, onSubmit, hasDeposit, loading }: { open: b
         <Field label={t('Motif', 'Reason')}><Input value={reason} onChange={(e) => setReason(e.target.value)} /></Field>
         {hasDeposit && <Checkbox checked={refund} onChange={setRefund} label={t("Rembourser l'acompte", 'Refund the deposit')} />}
         <Checkbox checked={notify} onChange={setNotify} label={t('Prévenir la cliente', 'Notify the customer')} />
+      </div>
+    </Modal>
+  );
+}
+
+/** Remboursement manuel : montant libre jusqu'au total payé en ligne et non encore rendu */
+function RefundModal({ open, onClose, onSubmit, max, loading }: { open: boolean; onClose: () => void; onSubmit: (amountCents: number) => void; max: number; loading: boolean }) {
+  const { t, money } = useI18n();
+  const [cents, setCents] = useState<number | null>(null);
+  const amount = cents ?? max;
+  const invalid = amount <= 0 || amount > max;
+  return (
+    <Modal
+      open={open}
+      onClose={onClose}
+      title={t('Rembourser la cliente', 'Refund the customer')}
+      footer={<><Button variant="outline" onClick={onClose}>{t('Retour', 'Back')}</Button><Button icon={RotateCcw} loading={loading} disabled={invalid} onClick={() => onSubmit(amount)}>{t(`Rembourser ${money(amount)}`, `Refund ${money(amount)}`)}</Button></>}
+    >
+      <div className="space-y-4">
+        <p className="text-sm text-muted">{t(`La somme revient sur la carte utilisée pour payer (5 à 10 jours selon la banque). Montant maximum : ${money(max)}.`, `The money goes back to the card used (5–10 days depending on the bank). Maximum: ${money(max)}.`)}</p>
+        <Field label={t('Montant à rembourser', 'Amount to refund')} error={amount > max ? t(`Maximum ${money(max)}`, `Maximum ${money(max)}`) : undefined}>
+          <MoneyInput cents={cents ?? max} onChange={setCents} />
+        </Field>
+        <div className="flex flex-wrap gap-2">
+          {[max, Math.round(max / 2)].filter((v, i, arr) => v > 0 && arr.indexOf(v) === i).map((v) => (
+            <button key={v} type="button" onClick={() => setCents(v)} className={`rounded-full border px-3 py-1 text-xs font-medium transition ${amount === v ? 'border-primary bg-primary/10 text-primary' : 'border-line hover:border-primary'}`}>{v === max ? t('Tout', 'All') : '50 %'} · {money(v)}</button>
+          ))}
+        </div>
       </div>
     </Modal>
   );

@@ -1,5 +1,6 @@
 import { Body, Controller, Delete, Get, Header, HttpCode, NotFoundException, Param, Patch, Post, Query, Req, Res, StreamableFile } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
+import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { CurrentTenant, CurrentUser, Public, RequirePermission, Roles, TenantId } from '../../common/decorators';
 import { PaginationQuery } from '../../common/dto/common.dto';
@@ -70,11 +71,12 @@ export class CheckoutController {
   @HttpCode(200)
   @Post('orders/:id/simulate-payment')
   simulate(@TenantId() tenantId: string, @Req() req: AppRequest, @Param('id') id: string) {
-    return this.orders.simulatePayment(tenantId, id, req.user?.id);
+    return this.orders.simulatePayment(tenantId, id, req.user);
   }
 
-  /** Suivi d'une commande d'invité : numéro + e-mail */
+  /** Suivi d'une commande d'invité : numéro + e-mail (10 essais / minute : pas de recherche à l'aveugle) */
   @Public()
+  @Throttle({ default: { limit: 10, ttl: 60_000 } })
   @Get('track')
   track(@TenantId() tenantId: string, @Query() q: TrackQuery) {
     return this.orders.track(tenantId, q.number, q.email);

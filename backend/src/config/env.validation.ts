@@ -6,6 +6,7 @@ export const envValidationSchema = Joi.object({
   API_URL: Joi.string().uri().default('http://localhost:4000'),
   WEB_URL: Joi.string().uri().default('http://localhost:3000'),
   CORS_ORIGINS: Joi.string().default('http://localhost:3000'),
+  TRUST_PROXY_HOPS: Joi.number().integer().min(0).max(5).default(1),
   DEFAULT_TENANT_SLUG: Joi.string().default('dasma'),
 
   DATABASE_URL: Joi.string().required(),
@@ -15,7 +16,8 @@ export const envValidationSchema = Joi.object({
   JWT_ACCESS_TTL: Joi.string().default('15m'),
   REFRESH_TTL_DAYS: Joi.number().default(30),
   COOKIE_DOMAIN: Joi.string().allow('').default(''),
-  COOKIE_SECURE: Joi.boolean().default(false),
+  // Absent : cookie « Secure » (HTTPS) en production, non sécurisé en développement local
+  COOKIE_SECURE: Joi.boolean(),
   GOOGLE_CLIENT_ID: Joi.string().allow('').default(''),
 
   STRIPE_SECRET_KEY: Joi.string().allow('').default(''),

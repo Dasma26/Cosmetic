@@ -175,7 +175,8 @@ export class AuthController {
     const domain = (this.config.get<string>('COOKIE_DOMAIN') ?? '').replace(/["'\s]/g, '') || undefined;
     return {
       httpOnly: true,
-      secure: this.config.get<boolean>('COOKIE_SECURE', false),
+      // HTTPS obligatoire pour le cookie de session en production (sauf COOKIE_SECURE=false explicite)
+      secure: this.config.get<boolean | undefined>('COOKIE_SECURE') ?? this.config.get('NODE_ENV') === 'production',
       sameSite: 'lax' as const,
       path: '/',
       domain,

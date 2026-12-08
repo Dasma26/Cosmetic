@@ -35,6 +35,8 @@ export function toPublicUser(user: User): PublicUser {
 }
 
 const ADMIN_ROLES: Role[] = ['ADMIN', 'STAFF', 'SUPER_ADMIN'];
+/** Tolérance de réutilisation d'un jeton de rafraîchissement qui vient d'être remplacé (plusieurs onglets) */
+const REFRESH_REUSE_GRACE_MS = 30_000;
 
 @Injectable()
 export class AuthService {
@@ -189,12 +191,16 @@ export class AuthService {
       throw new UnauthorizedException('Session expirée');
     }
     if (session.revokedAt) {
-      // Réutilisation d'un jeton déjà consommé : on révoque toutes les sessions par précaution
+      // Deux onglets (ou l'app + le site) qui se rafraîchissent au même instant présentent le même jeton :
+      // dans les 30 s qui suivent sa rotation, ce n'est pas un vol → nouvelle session, sans tout déconnecter.
+      if (Date.now() - session.revokedAt.getTime() < REFRESH_REUSE_GRACE_MS) return this.issueTokens(session.user, meta);
+      // Réutilisation tardive d'un jeton déjà consommé : vol probable → on révoque toutes les sessions par précaution
       await this.prisma.session.updateMany({ where: { userId: session.userId, revokedAt: null }, data: { revokedAt: new Date() } });
       this.logger.warn(`Réutilisation de refresh token détectée pour ${session.userId}`);
       throw new UnauthorizedException('Session expirée');
     }
-    await this.prisma.session.update({ where: { id: session.id }, data: { revokedAt: new Date() } });
+    // Rotation : l'ancien jeton est révoqué (une requête simultanée relève de la tolérance ci-dessus)
+    await this.prisma.session.updateMany({ where: { id: session.id, revokedAt: null }, data: { revokedAt: new Date() } });
     return this.issueTokens(session.user, meta);
   }
 

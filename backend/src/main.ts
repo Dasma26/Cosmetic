@@ -13,7 +13,10 @@ async function bootstrap() {
   const logger = new Logger('Bootstrap');
   const isProd = process.env.NODE_ENV === 'production';
 
-  app.set('trust proxy', 1); // derrière un reverse-proxy (Nginx, Vercel, Railway…) : vraie IP pour les limites de débit
+  // Nombre de relais devant l'API (vraie IP du visiteur pour les limites de débit et le journal de connexions).
+  // Site Vercel → API Render : 2 relais (Vercel puis le répartiteur Render). Accès direct à l'API : 1.
+  const hops = Number(process.env.TRUST_PROXY_HOPS ?? 1);
+  app.set('trust proxy', Number.isInteger(hops) && hops >= 0 ? hops : 1);
   app.disable('x-powered-by');
   app.use(helmet({ crossOriginResourcePolicy: { policy: 'cross-origin' } })); // les photos sont affichées depuis le site
   app.use(cookieParser());

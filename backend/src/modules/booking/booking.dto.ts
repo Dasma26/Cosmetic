@@ -11,6 +11,7 @@ import {
   IsObject,
   IsOptional,
   IsString,
+  IsUrl,
   Matches,
   Max,
   MaxLength,
@@ -103,7 +104,12 @@ export class CreateAppointmentDto {
   @IsDateString() startAt!: string;
   @IsOptional() @IsString() @MaxLength(1000) customerNotes?: string;
   /** URL des photos d'inspiration déjà envoyées (POST /booking/inspiration) */
-  @IsOptional() @IsArray() @ArrayMaxSize(4) @IsString({ each: true }) inspirationUrls?: string[];
+  @IsOptional()
+  @IsArray()
+  @ArrayMaxSize(4)
+  @IsUrl({ protocols: ['https', 'http'], require_protocol: true, require_tld: false }, { each: true, message: 'Photo d’inspiration invalide' })
+  @MaxLength(500, { each: true })
+  inspirationUrls?: string[];
   @IsOptional() @IsString() @MaxLength(30) phone?: string;
   @IsOptional() @IsString() locale?: string;
   @IsBoolean() acceptTerms!: boolean;
@@ -175,4 +181,9 @@ export class AdminCancelAppointmentDto extends AdminDeclineDto {
 
 export class AppointmentNotesDto {
   @IsString() @MaxLength(2000) adminNotes!: string;
+}
+
+/** Remboursement manuel d'un rendez-vous (montant en centimes ; absent = tout ce qui reste) */
+export class AdminRefundAppointmentDto {
+  @IsOptional() @IsInt() @Min(1) amountCents?: number;
 }
