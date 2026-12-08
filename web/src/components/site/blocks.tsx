@@ -1,7 +1,7 @@
 'use client';
 
 import Link from 'next/link';
-import { motion } from 'framer-motion';
+import { motion, useReducedMotion } from 'framer-motion';
 import { ArrowRight, CalendarHeart, Mail, Quote, Star } from 'lucide-react';
 import { useI18n } from '@/lib/i18n';
 import { cx } from '@/lib/format';
@@ -18,18 +18,28 @@ import { ContactForm, FaqAccordion, GalleryGrid, IconByName, Reveal, SafeHtml, S
 type Data = Record<string, any>;
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
 
+/** Flèche qui « pousse » doucement vers la droite (immobile si l'appareil demande moins d'animations) */
+function MovingArrow({ delay = 0 }: { delay?: number }) {
+  const still = useReducedMotion();
+  return (
+    <motion.span aria-hidden animate={still ? undefined : { x: [0, 5, 0] }} transition={{ duration: 1.5, repeat: Infinity, ease: 'easeInOut', delay }} className="inline-grid place-items-center">
+      <ArrowRight className="h-4 w-4 transition-transform duration-300 group-hover:translate-x-1" />
+    </motion.span>
+  );
+}
+
 function CtaLink({ cta, variant = 'primary', className }: { cta?: { label?: string; href?: string }; variant?: 'primary' | 'outline' | 'light'; className?: string }) {
   if (!cta?.label || !cta.href) return null;
-  const cls = cx('btn', variant === 'primary' && 'btn-primary', variant === 'outline' && 'btn-outline', variant === 'light' && 'bg-canvas text-primary hover:opacity-90', className);
+  const cls = cx('btn group', variant === 'primary' && 'btn-primary', variant === 'outline' && 'btn-outline', variant === 'light' && 'bg-canvas text-primary hover:opacity-90', className);
   return /^https?:/.test(cta.href) ? (
     <a href={cta.href} className={cls} target="_blank" rel="noopener noreferrer">
       {cta.label}
-      <ArrowRight className="h-4 w-4" />
+      <MovingArrow />
     </a>
   ) : (
     <Link href={cta.href} className={cls}>
       {cta.label}
-      <ArrowRight className="h-4 w-4" />
+      <MovingArrow />
     </Link>
   );
 }
@@ -67,19 +77,14 @@ function Showcase({ products }: { products: ProductCard[] }) {
 }
 
 /** Bouton « Prendre rendez-vous » avec flèche de direction animée (mène à la page des tresses) */
+/** « Prendre rendez-vous » : même bouton plein que « Découvrir nos produits », avec le calendrier en plus */
 function BookingArrow({ className }: { className?: string }) {
   const { t } = useI18n();
   return (
-    <Link href="/rendez-vous" className={cx('group inline-flex h-12 items-center justify-between gap-3 rounded-full border border-line bg-canvas pl-5 pr-1.5 text-[0.92rem] font-medium text-ink shadow-sm transition hover:border-primary/60 hover:shadow-md', className)}>
-      <span className="flex items-center gap-2.5">
-        <CalendarHeart className="h-[1.1rem] w-[1.1rem] text-primary" />
-        {t('Prendre rendez-vous', 'Book an appointment')}
-      </span>
-      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary text-on-primary transition group-hover:bg-primary-hover">
-        <motion.span animate={{ x: [0, 3, 0] }} transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }} className="grid place-items-center">
-          <ArrowRight className="h-4 w-4" />
-        </motion.span>
-      </span>
+    <Link href="/rendez-vous" className={cx('btn btn-primary group', className)}>
+      <CalendarHeart className="h-[1.1rem] w-[1.1rem]" />
+      {t('Prendre rendez-vous', 'Book an appointment')}
+      <MovingArrow delay={0.75} />
     </Link>
   );
 }
@@ -125,7 +130,7 @@ function Hero({ d, products }: { d: Data; products: ProductCard[] }) {
         )}
         <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.24 }} className={cx('flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:gap-3', hasVisual ? 'lg:self-start' : 'sm:justify-center')}>
           <CtaLink cta={d.cta} className="h-12 w-full !px-6 text-[0.92rem] sm:w-auto" />
-          {booking && <BookingArrow className="w-full sm:w-auto" />}
+          {booking && <BookingArrow className="h-12 w-full !px-6 text-[0.92rem] sm:w-auto" />}
         </motion.div>
       </div>
     </section>

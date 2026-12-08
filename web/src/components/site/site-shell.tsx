@@ -88,7 +88,7 @@ function MobileMenu({ open, onClose, items }: { open: boolean; onClose: () => vo
   const { status, isAdmin } = useAuth();
   const [expanded, setExpanded] = useState<string | null>(null);
   useEffect(onClose, [pathname]); // eslint-disable-line react-hooks/exhaustive-deps
-  // Le logo ouvre le menu : l'accueil doit toujours y figurer
+  // L'accueil figure toujours en tête du menu mobile
   const list = items.some((i) => i.href === '/') ? items : [{ label: t('Accueil', 'Home'), href: '/' }, ...items];
   return (
     <Drawer open={open} onClose={onClose} title={t('Menu', 'Menu')} width="max-w-sm">
@@ -162,6 +162,20 @@ function AnnouncementBar() {
   );
 }
 
+/** Bouton menu animé : 3 traits qui s'étirent au survol et se croisent en « X » quand le menu est ouvert */
+function BurgerButton({ open, onClick, label }: { open: boolean; onClick: () => void; label: string }) {
+  const line = 'absolute left-1/2 h-[2px] -translate-x-1/2 rounded-full bg-current transition-all duration-300 ease-out';
+  return (
+    <button type="button" onClick={onClick} aria-label={label} aria-expanded={open} aria-haspopup="dialog" className="group relative -ml-2 grid h-10 w-10 shrink-0 place-items-center rounded-full text-ink transition hover:bg-soft active:scale-90 lg:hidden">
+      <span aria-hidden className="relative block h-4 w-5">
+        <span className={cx(line, open ? 'top-[7px] w-5 rotate-45' : 'top-0 w-5')} />
+        <span className={cx(line, 'top-[7px]', open ? 'w-0 opacity-0' : 'w-3.5 group-hover:w-5')} />
+        <span className={cx(line, open ? 'top-[7px] w-5 -rotate-45' : 'top-[14px] w-4 group-hover:w-5')} />
+      </span>
+    </button>
+  );
+}
+
 function Header() {
   const { t } = useI18n();
   const { status, isAdmin } = useAuth();
@@ -183,11 +197,9 @@ function Header() {
     <>
       <header className={cx('sticky top-0 z-40 transition-all duration-300', scrolled ? 'border-b border-line bg-canvas/85 shadow-sm backdrop-blur-lg' : 'bg-canvas')}>
         <div className={cx('relative mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 transition-all sm:px-6', scrolled ? 'h-14' : 'h-[4.25rem]')}>
-          {/* Mobile : le logo ouvre le menu (plus de bouton burger) ; ordinateur : le logo ramène à l'accueil */}
-          <div className="mr-auto flex min-w-0 lg:hidden">
-            <Logo compact={scrolled} onClick={() => setMenu(true)} label={t('Ouvrir le menu', 'Open menu')} />
-          </div>
-          <div className="hidden min-w-0 lg:flex">
+          {/* Mobile : bouton menu à gauche du logo ; le logo ramène toujours à l'accueil */}
+          <div className="mr-auto flex min-w-0 items-center gap-1 lg:mr-0">
+            <BurgerButton open={menu} onClick={() => setMenu(true)} label={t('Ouvrir le menu', 'Open menu')} />
             <Logo compact={scrolled} />
           </div>
           <DesktopNav items={items} />
