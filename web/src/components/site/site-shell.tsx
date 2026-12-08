@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Mail, MapPin, Menu, Palmtree, Phone, Search, User, X, ChevronDown } from 'lucide-react';
+import { Mail, MapPin, Palmtree, Phone, Search, User, X, ChevronDown } from 'lucide-react';
 import { Logo, LangSwitch, ThemeToggle } from '@/components/brand/brand';
 import { Drawer } from '@/components/ui/overlay';
 import { useAuth } from '@/lib/auth';
@@ -88,10 +88,12 @@ function MobileMenu({ open, onClose, items }: { open: boolean; onClose: () => vo
   const { status, isAdmin } = useAuth();
   const [expanded, setExpanded] = useState<string | null>(null);
   useEffect(onClose, [pathname]); // eslint-disable-line react-hooks/exhaustive-deps
+  // Le logo ouvre le menu : l'accueil doit toujours y figurer
+  const list = items.some((i) => i.href === '/') ? items : [{ label: t('Accueil', 'Home'), href: '/' }, ...items];
   return (
     <Drawer open={open} onClose={onClose} title={t('Menu', 'Menu')} width="max-w-sm">
       <nav className="-mx-1 space-y-1">
-        {items.map((item, i) => (
+        {list.map((item, i) => (
           <motion.div key={item.href + item.label} initial={{ opacity: 0, x: 20 }} animate={{ opacity: 1, x: 0 }} transition={{ delay: 0.04 * i }}>
             <div className="flex items-center">
               <NavLink item={item} onClick={onClose} className={cx('flex-1 rounded-2xl px-4 py-3 font-heading text-xl', isCurrent(pathname, item.href) ? 'bg-soft text-primary' : 'hover:bg-soft')} />
@@ -181,12 +183,13 @@ function Header() {
     <>
       <header className={cx('sticky top-0 z-40 transition-all duration-300', scrolled ? 'border-b border-line bg-canvas/85 shadow-sm backdrop-blur-lg' : 'bg-canvas')}>
         <div className={cx('relative mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 transition-all sm:px-6', scrolled ? 'h-14' : 'h-[4.25rem]')}>
-          <div className="flex items-center gap-1 lg:hidden">
-            <button type="button" className="btn btn-ghost btn-icon -ml-2" onClick={() => setMenu(true)} aria-label={t('Ouvrir le menu', 'Open menu')}>
-              <Menu className="h-5 w-5" />
-            </button>
+          {/* Mobile : le logo ouvre le menu (plus de bouton burger) ; ordinateur : le logo ramène à l'accueil */}
+          <div className="mr-auto flex min-w-0 lg:hidden">
+            <Logo compact={scrolled} onClick={() => setMenu(true)} label={t('Ouvrir le menu', 'Open menu')} />
           </div>
-          <Logo className="max-lg:mr-auto" compact={scrolled} />
+          <div className="hidden min-w-0 lg:flex">
+            <Logo compact={scrolled} />
+          </div>
           <DesktopNav items={items} />
           <div className="flex items-center gap-0.5 sm:gap-1">
             <button type="button" className="btn btn-ghost btn-icon" onClick={() => setSearch(true)} aria-label={t('Rechercher', 'Search')}>

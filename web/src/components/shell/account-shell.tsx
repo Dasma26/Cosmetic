@@ -7,6 +7,8 @@ import { AnimatePresence, motion } from 'framer-motion';
 import { Bell, Calendar, Globe, Heart, Home, LogOut, MailWarning, MapPin, Menu, Package, ShieldCheck, SlidersHorizontal, User } from 'lucide-react';
 import { api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
+import { CartProvider } from '@/lib/cart';
+import { CartDrawer } from '@/components/site/cart-drawer';
 import { cx, fullName } from '@/lib/format';
 import { useI18n } from '@/lib/i18n';
 import { Avatar, LangSwitch, Logo, ThemeToggle } from '@/components/brand/brand';
@@ -69,6 +71,7 @@ export function AccountShell({ children }: { children: ReactNode }) {
   const name = fullName(user);
 
   return (
+    <CartProvider>
     <div className="min-h-dvh lg:grid lg:grid-cols-[288px_1fr]">
       {/* Barre latérale (ordinateur) */}
       <aside className="sticky top-0 hidden h-dvh flex-col border-r border-line bg-surface/60 p-5 lg:flex">
@@ -192,5 +195,7 @@ export function AccountShell({ children }: { children: ReactNode }) {
         </div>
       </Modal>
     </div>
+    <CartDrawer />
+    </CartProvider>
   );
 }
