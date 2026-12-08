@@ -3,10 +3,16 @@
 import { useEffect } from 'react';
 import { useSite } from '@/lib/theme';
 
+/** Texte affichable uniquement (un champ multilingue vide `{}` ou une valeur inattendue ne doit jamais faire planter la page) */
+const asText = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+
 /** Titre et description de l'onglet (pages rendues côté navigateur) */
-export function usePageMeta(title?: string, description?: string, image?: string | null) {
+export function usePageMeta(rawTitle?: unknown, rawDescription?: unknown, rawImage?: unknown) {
   const site = useSite();
-  const shop = site?.shop?.name;
+  const title = asText(rawTitle);
+  const description = asText(rawDescription);
+  const image = asText(rawImage);
+  const shop = asText(site?.shop?.name);
   useEffect(() => {
     if (title) document.title = shop && !title.includes(shop) ? `${title} — ${shop}` : title;
     else if (shop) document.title = shop;
@@ -20,7 +26,7 @@ export function usePageMeta(title?: string, description?: string, image?: string
       }
       el.content = value;
     };
-    set('meta[name="description"]', 'name', 'description', description ?? (site?.seo?.defaultDescription as string | undefined));
+    set('meta[name="description"]', 'name', 'description', description ?? asText(site?.seo?.defaultDescription));
     set('meta[property="og:title"]', 'property', 'og:title', title ?? shop);
     set('meta[property="og:description"]', 'property', 'og:description', description);
     set('meta[property="og:image"]', 'property', 'og:image', image);

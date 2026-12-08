@@ -320,7 +320,8 @@ export function SiteShell({ children }: { children: ReactNode }) {
       <div className="flex min-h-dvh flex-col">
         <AnnouncementBar />
         <Header />
-        <main className="flex-1">{children}</main>
+        {/* overflow-x-clip : aucun contenu trop large ne peut créer de défilement horizontal (et sticky reste actif) */}
+        <main className="min-w-0 flex-1 overflow-x-clip">{children}</main>
         <Footer />
       </div>
       <CartDrawer />

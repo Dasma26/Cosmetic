@@ -4,11 +4,29 @@ import { useEffect } from 'react';
 
 const KEY = 'dasma-chunk-reload';
 
+/**
+ * Erreur typique d'une version périmée de l'application dans le navigateur :
+ * déploiement Vercel en cours, fichiers remplacés pendant que `next dev` tourne, réseau mobile coupé…
+ * (Chrome, Firefox, Safari, webpack et Turbopack n'emploient pas les mêmes messages.)
+ */
+const STALE_BUILD = new RegExp(
+  [
+    'ChunkLoadError',
+    'Loading (?:CSS )?chunk [\\w-]+ failed',
+    'Failed to load chunk',
+    'Failed to fetch dynamically imported module',
+    'error loading dynamically imported module',
+    'Importing a module script failed',
+    'Failed to fetch RSC payload',
+    "Unexpected token '<'",
+    "reading 'call'", // webpack : module introuvable après une mise à jour des fichiers
+    "Cannot find module '\\./",
+  ].join('|'),
+  'i',
+);
+
 /** Erreur de chargement d'un fichier de l'application (déploiement en cours, réseau mobile coupé…) */
-export const isChunkError = (e: unknown) =>
-  /ChunkLoadError|Loading chunk [\w-]+ failed|Failed to fetch dynamically imported module|error loading dynamically imported module|Importing a module script failed|Failed to load chunk/i.test(
-    String((e as { message?: string } | null)?.message ?? e ?? ''),
-  );
+export const isChunkError = (e: unknown) => STALE_BUILD.test(String((e as { message?: string } | null)?.message ?? e ?? ''));
 
 /** Recharge la page une seule fois (garde-fou de 30 s contre les boucles) */
 export function reloadOnce(): boolean {
@@ -18,6 +36,23 @@ export function reloadOnce(): boolean {
     sessionStorage.setItem(KEY, String(Date.now()));
   } catch {
     /* stockage indisponible : on recharge quand même */
+  }
+  window.location.reload();
+  return true;
+}
+
+/**
+ * Tentative de rétablissement pour une erreur inconnue : un seul rechargement complet
+ * (récupère la dernière version de l'application). Jamais si le garde-fou ne peut pas être posé,
+ * pour ne pas risquer une boucle de rechargements.
+ */
+export function tryRecover(): boolean {
+  try {
+    const last = Number(sessionStorage.getItem(KEY) ?? 0);
+    if (Date.now() - last < 30_000) return false;
+    sessionStorage.setItem(KEY, String(Date.now()));
+  } catch {
+    return false;
   }
   window.location.reload();
   return true;

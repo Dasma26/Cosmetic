@@ -34,10 +34,10 @@ function Gallery({ product }: { product: ProductDetail }) {
     setDir(n > i ? 1 : -1);
     setI((n + images.length) % images.length);
   };
-  if (!images.length) return <div className="aspect-[4/5] rounded-[var(--r-card)] bg-soft" />;
+  if (!images.length) return <div className="h-[38dvh] min-h-[240px] rounded-[var(--r-card)] bg-soft sm:h-auto sm:min-h-0 sm:aspect-[4/5]" />;
   return (
-    <div className="space-y-3 lg:sticky lg:top-24">
-      <div className="relative aspect-[4/5] overflow-hidden rounded-[var(--r-card)] bg-soft">
+    <div className="min-w-0 space-y-3 lg:sticky lg:top-24">
+      <div className="relative h-[38dvh] min-h-[240px] w-full overflow-hidden rounded-[var(--r-card)] bg-soft sm:h-auto sm:min-h-0 sm:aspect-[4/5]">
         <AnimatePresence initial={false} custom={dir} mode="popLayout">
           <motion.div
             key={i}
@@ -227,8 +227,8 @@ export function ProductView({ slug }: { slug: string }) {
   const canBuy = variant.inStock && site?.tenant.modules.shop !== false && !site?.vacation?.enabled;
 
   return (
-    <div className="mx-auto max-w-7xl px-4 py-6 pb-28 sm:px-6 sm:py-10 lg:pb-10">
-      <nav className="mb-5 flex flex-wrap items-center gap-1.5 text-sm text-muted" aria-label="Fil d’Ariane">
+    <div className="mx-auto max-w-7xl px-4 py-3 pb-28 sm:px-6 sm:py-10 lg:pb-10">
+      <nav className="mb-3 flex flex-wrap items-center gap-1.5 text-xs text-muted sm:mb-5 sm:text-sm" aria-label="Fil d’Ariane">
         <Link href="/" className="hover:text-primary">{t('Accueil', 'Home')}</Link>
         <span>/</span>
         <Link href="/boutique" className="hover:text-primary">{t('Boutique', 'Shop')}</Link>
@@ -240,11 +240,11 @@ export function ProductView({ slug }: { slug: string }) {
         )}
       </nav>
 
-      <div className="grid gap-8 lg:grid-cols-2 lg:gap-14">
+      <div className="grid grid-cols-1 gap-4 sm:gap-8 lg:grid-cols-2 lg:gap-14">
         <Gallery product={p} />
 
-        <div>
-          <div className="mb-3 flex flex-wrap gap-2">
+        <div className="min-w-0">
+          <div className="mb-2 flex flex-wrap gap-2 sm:mb-3">
             {p.isNew && <Badge tone="primary">{t('Nouveau', 'New')}</Badge>}
             {p.badges.includes('BESTSELLER') && <Badge tone="success">{t('Best-seller', 'Best seller')}</Badge>}
             {p.badges.includes('LIMITED') && <Badge tone="warning">{t('Édition limitée', 'Limited edition')}</Badge>}
@@ -252,23 +252,23 @@ export function ProductView({ slug }: { slug: string }) {
               <Badge key={l} tone="neutral" className="capitalize"><Leaf className="mr-1 h-3 w-3" />{l}</Badge>
             ))}
           </div>
-          <h1 className="font-heading text-3xl font-semibold leading-tight sm:text-4xl">{L(p.name)}</h1>
-          {p.subtitle && <p className="mt-1.5 text-lg text-muted">{L(p.subtitle)}</p>}
+          <h1 className="break-words font-heading text-[1.6rem] font-semibold leading-tight sm:text-4xl">{L(p.name)}</h1>
+          {p.subtitle && <p className="mt-1 text-[0.95rem] text-muted sm:mt-1.5 sm:text-lg">{L(p.subtitle)}</p>}
           {p.reviewCount > 0 && (
-            <a href="#avis" className="mt-3 inline-flex items-center gap-2 text-sm text-muted hover:text-primary">
+            <a href="#avis" className="mt-2 inline-flex sm:mt-3 items-center gap-2 text-sm text-muted hover:text-primary">
               <Stars value={p.averageRating} size="h-4 w-4" />
               <span>{p.averageRating.toFixed(1)} · {t(`${p.reviewCount} avis`, `${p.reviewCount} review(s)`)}</span>
             </a>
           )}
 
-          <div className="mt-5 flex items-baseline gap-3">
-            <motion.span key={variant.id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="text-3xl font-semibold text-primary">{money(variant.priceCents)}</motion.span>
+          <div className="mt-3 flex items-baseline gap-3 sm:mt-5">
+            <motion.span key={variant.id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="text-2xl font-semibold text-primary sm:text-3xl">{money(variant.priceCents)}</motion.span>
             {hasDiscount && <span className="text-lg text-muted line-through">{money(variant.compareAtCents)}</span>}
           </div>
-          {p.shortDescription && <p className="mt-4 leading-relaxed text-muted">{L(p.shortDescription)}</p>}
+          {p.shortDescription && <p className="mt-2 text-[0.92rem] leading-relaxed text-muted sm:mt-4 sm:text-base">{L(p.shortDescription)}</p>}
 
           {p.variants.length > 1 && (
-            <div className="mt-6">
+            <div className="mt-4 sm:mt-6">
               <p className="label">{t('Format', 'Size')}</p>
               <div className="flex flex-wrap gap-2">
                 {p.variants.map((v) => {
@@ -288,16 +288,16 @@ export function ProductView({ slug }: { slug: string }) {
           {variant.inStock ? (
             <>
               {variant.lowStock && <p className="mt-4 text-sm font-medium text-warn">{t(`Plus que ${variant.stockLeft} en stock — dépêchez-vous !`, `Only ${variant.stockLeft} left — hurry!`)}</p>}
-              <div className="mt-6 flex items-center gap-3">
-                <div className="inline-flex items-center rounded-full border border-line">
-                  <button type="button" onClick={() => setQty((q) => Math.max(1, q - 1))} className="grid h-12 w-12 place-items-center rounded-full hover:bg-soft" aria-label={t('Diminuer', 'Decrease')}><Minus className="h-4 w-4" /></button>
-                  <span className="w-8 text-center font-medium tabular-nums">{qty}</span>
-                  <button type="button" onClick={() => setQty((q) => Math.min(unitLimit, q + 1))} className="grid h-12 w-12 place-items-center rounded-full hover:bg-soft" aria-label={t('Augmenter', 'Increase')}><Plus className="h-4 w-4" /></button>
+              <div className="mt-4 flex items-center gap-2 sm:mt-6 sm:gap-3">
+                <div className="inline-flex shrink-0 items-center rounded-full border border-line">
+                  <button type="button" onClick={() => setQty((q) => Math.max(1, q - 1))} className="grid h-11 w-10 place-items-center rounded-full hover:bg-soft sm:h-12 sm:w-12" aria-label={t('Diminuer', 'Decrease')}><Minus className="h-4 w-4" /></button>
+                  <span className="w-7 text-center font-medium tabular-nums sm:w-8">{qty}</span>
+                  <button type="button" onClick={() => setQty((q) => Math.min(unitLimit, q + 1))} className="grid h-11 w-10 place-items-center rounded-full hover:bg-soft sm:h-12 sm:w-12" aria-label={t('Augmenter', 'Increase')}><Plus className="h-4 w-4" /></button>
                 </div>
-                <Button onClick={add} loading={adding} disabled={!canBuy} className="!h-12 flex-1 !text-base" icon={added ? Check : ShoppingBag}>
+                <Button onClick={add} loading={adding} disabled={!canBuy} className="!h-11 min-w-0 flex-1 !px-3 text-[0.92rem] sm:!h-12 sm:!text-base" icon={added ? Check : ShoppingBag}>
                   {added ? t('Ajouté !', 'Added!') : t('Ajouter au panier', 'Add to cart')}
                 </Button>
-                <button type="button" onClick={() => wish.toggle(p.id)} aria-pressed={wish.has(p.id)} aria-label={t('Favoris', 'Favourites')} className="grid h-12 w-12 shrink-0 place-items-center rounded-full border border-line transition hover:border-primary">
+                <button type="button" onClick={() => wish.toggle(p.id)} aria-pressed={wish.has(p.id)} aria-label={t('Favoris', 'Favourites')} className="grid h-11 w-11 shrink-0 place-items-center rounded-full border border-line transition hover:border-primary sm:h-12 sm:w-12">
                   <Heart className={cx('h-5 w-5', wish.has(p.id) && 'fill-primary text-primary')} />
                 </button>
               </div>
@@ -310,7 +310,7 @@ export function ProductView({ slug }: { slug: string }) {
             </div>
           )}
 
-          <ul className="mt-6 grid gap-2 text-sm text-muted sm:grid-cols-2">
+          <ul className="mt-4 grid gap-1.5 text-[0.82rem] text-muted sm:mt-6 sm:gap-2 sm:text-sm sm:grid-cols-2">
             <li className="flex items-center gap-2"><Truck className="h-4 w-4 text-primary" />{t('Expédition sous 48 h ouvrées', 'Ships within 2 business days')}</li>
             <li className="flex items-center gap-2"><Check className="h-4 w-4 text-primary" />{t(`Retours sous ${site?.shop.returnPolicyDays ?? 14} jours`, `${site?.shop.returnPolicyDays ?? 14}-day returns`)}</li>
           </ul>
@@ -333,11 +333,11 @@ export function ProductView({ slug }: { slug: string }) {
           )}
 
           {!!tabs.length && activeTab && (
-            <div className="mt-8">
+            <div className="mt-6 min-w-0 sm:mt-8">
               <Tabs tabs={tabs.map((x) => ({ key: x.key, label: x.label }))} value={activeTab.key} onChange={setTab} />
               <AnimatePresence mode="wait">
                 <motion.div key={activeTab.key} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="pt-5">
-                  <SafeHtml html={/<[a-z][\s\S]*>/i.test(activeTab.html) ? activeTab.html : `<p>${activeTab.html.replace(/\n/g, '<br/>')}</p>`} className="text-[0.95rem] text-muted" />
+                  <SafeHtml html={/<[a-z][\s\S]*>/i.test(activeTab.html) ? activeTab.html : `<p>${activeTab.html.replace(/\n/g, '<br/>')}</p>`} className="break-words text-[0.95rem] text-muted [&_img]:max-w-full [&_table]:block [&_table]:max-w-full [&_table]:overflow-x-auto" />
                   {activeTab.key === 'precautions' && p.cosmetic.paoMonths && <p className="mt-3 text-sm text-muted">{t(`À utiliser dans les ${p.cosmetic.paoMonths} mois après ouverture.`, `Use within ${p.cosmetic.paoMonths} months of opening.`)}</p>}
                 </motion.div>
               </AnimatePresence>
@@ -367,11 +367,11 @@ export function ProductView({ slug }: { slug: string }) {
       {canBuy && (
         <div className="fixed inset-x-0 bottom-0 z-30 border-t border-line bg-canvas/95 p-3 backdrop-blur lg:hidden" style={{ paddingBottom: 'max(0.75rem, env(safe-area-inset-bottom))' }}>
           <div className="mx-auto flex max-w-xl items-center gap-3">
-            <div className="min-w-0">
+            <div className="min-w-0 flex-1">
               <p className="truncate text-xs text-muted">{L(p.name)}</p>
               <p className="font-semibold text-primary">{money(variant.priceCents * qty)}</p>
             </div>
-            <Button onClick={add} loading={adding} className="ml-auto flex-1" icon={added ? Check : ShoppingBag}>
+            <Button onClick={add} loading={adding} className="ml-auto shrink-0 !px-5" icon={added ? Check : ShoppingBag}>
               {added ? t('Ajouté !', 'Added!') : t('Ajouter', 'Add')}
             </Button>
           </div>

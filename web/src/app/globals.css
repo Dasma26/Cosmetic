@@ -115,10 +115,13 @@ h1, h2, h3, .font-heading {
   outline-offset: 2px;
 }
 
-/* Barres de défilement discrètes */
-* {
-  scrollbar-width: thin;
-  scrollbar-color: color-mix(in srgb, var(--c-primary) 35%, transparent) transparent;
+/* Barres de défilement discrètes — dans la couche « base » pour que `.scrollbar-none` puisse les masquer
+   (une règle hors couche l'emportait sur toutes les classes Tailwind, d'où des barres visibles sous Firefox/Chrome récents) */
+@layer base {
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: color-mix(in srgb, var(--c-primary) 35%, transparent) transparent;
+  }
 }
 
 @layer components {
@@ -310,7 +313,7 @@ h1, h2, h3, .font-heading {
     text-align: left;
   }
   .scrollbar-none::-webkit-scrollbar { display: none; }
-  .scrollbar-none { scrollbar-width: none; }
+  .scrollbar-none { scrollbar-width: none; -ms-overflow-style: none; }
 }
 
 /* Réduit les animations si la personne le demande */

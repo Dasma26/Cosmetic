@@ -78,9 +78,19 @@ const TONES: Record<Tone, string> = {
   info: 'bg-primary/8 text-ink border-line',
 };
 
-export function Badge({ tone = 'neutral', children, className, dot }: { tone?: Tone; children: ReactNode; className?: string; dot?: boolean }) {
+/** Version pleine, lisible posée sur une photo (cartes produits) : fond opaque, texte contrasté, légère ombre */
+const SOLID: Record<Tone, string> = {
+  neutral: 'bg-ink/85 text-canvas border-transparent',
+  primary: 'bg-primary text-on-primary border-transparent',
+  success: 'bg-ok text-white border-transparent',
+  warning: 'bg-warn text-white border-transparent',
+  danger: 'bg-bad text-white border-transparent',
+  info: 'bg-canvas text-ink border-line',
+};
+
+export function Badge({ tone = 'neutral', children, className, dot, solid }: { tone?: Tone; children: ReactNode; className?: string; dot?: boolean; solid?: boolean }) {
   return (
-    <span className={cx('chip', TONES[tone], className)}>
+    <span className={cx('chip', solid ? cx(SOLID[tone], 'font-semibold shadow-md shadow-black/15') : TONES[tone], className)}>
       {dot && <span className="h-1.5 w-1.5 rounded-full bg-current" />}
       {children}
     </span>

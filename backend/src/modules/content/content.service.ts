@@ -17,6 +17,30 @@ type Block = { id: string; type: string; visible: boolean; data: Record<string, 
 /** Pages protégées : on peut les modifier mais pas les supprimer */
 const PROTECTED_SLUGS = new Set(['accueil', 'a-propos', 'contact', 'faq', 'mentions-legales', 'cgv', 'conditions-rendez-vous', 'confidentialite', 'cookies', 'livraison-retours']);
 
+/** Retire les champs SEO vides à l'enregistrement : {} ou { fr: '' } ne remplacent jamais le titre par défaut */
+function compactSeo(seo: Record<string, unknown> | undefined | null): Record<string, unknown> {
+  if (!seo || typeof seo !== 'object') return {};
+  const out: Record<string, unknown> = {};
+  for (const [key, value] of Object.entries(seo)) {
+    if (typeof value === 'string') {
+      if (value.trim()) out[key] = value.trim();
+    } else if (value && typeof value === 'object' && !Array.isArray(value)) {
+      const filled = Object.fromEntries(Object.entries(value as Record<string, unknown>).filter(([, v]) => typeof v === 'string' && v.trim()));
+      if (Object.keys(filled).length) out[key] = filled;
+    }
+  }
+  return out;
+}
+
+/** SEO renvoyé au site / à l'application : titre et description en texte, sinon absents */
+function publicSeo(seo: unknown): { title?: string; description?: string } | null {
+  if (!seo || typeof seo !== 'object') return null;
+  const s = seo as Record<string, unknown>;
+  const text = (v: unknown) => (typeof v === 'string' && v.trim() ? v.trim() : undefined);
+  const out = { ...(text(s.title) ? { title: text(s.title) } : {}), ...(text(s.description) ? { description: text(s.description) } : {}) };
+  return Object.keys(out).length ? out : null;
+}
+
 @Injectable()
 export class ContentService {
   constructor(
@@ -114,7 +138,9 @@ export class ContentService {
 
   private async presentPage(tenant: Tenant, page: Prisma.PageGetPayload<object>, locale: string) {
     const blocks = await this.hydrateBlocks(tenant, ((page.blocks as unknown as Block[]) ?? []).filter((b) => b.visible), locale);
-    return this.localize({ id: page.id, slug: page.slug, type: page.type, title: page.title, seo: page.seo, blocks, updatedAt: page.updatedAt }, locale, tenant.locales);
+    const out = this.localize({ id: page.id, slug: page.slug, type: page.type, title: page.title, seo: page.seo, blocks, updatedAt: page.updatedAt }, locale, tenant.locales);
+    // SEO public : uniquement des textes non vides (un champ multilingue vide {} faisait planter le site)
+    return { ...out, seo: publicSeo(out.seo) };
   }
 
   /** Enrichit les blocs dynamiques : produits, prestations, galerie, FAQ, avis, médias */
@@ -352,7 +378,7 @@ export class ContentService {
         type: dto.type ?? 'CUSTOM',
         title: dto.title,
         blocks: (dto.blocks ?? []) as unknown as Prisma.InputJsonValue,
-        seo: (dto.seo ?? {}) as Prisma.InputJsonValue,
+        seo: compactSeo(dto.seo) as Prisma.InputJsonValue,
         status: dto.status ?? 'DRAFT',
         publishedAt: this.publishDate(dto),
       },
@@ -371,7 +397,7 @@ export class ContentService {
         ...(slug ? { slug } : {}),
         ...(dto.title ? { title: dto.title } : {}),
         ...(dto.blocks ? { blocks: dto.blocks as unknown as Prisma.InputJsonValue } : {}),
-        ...(dto.seo ? { seo: dto.seo as Prisma.InputJsonValue } : {}),
+        ...(dto.seo ? { seo: compactSeo(dto.seo) as Prisma.InputJsonValue } : {}),
         ...(dto.status ? { status: dto.status, publishedAt: this.publishDate({ ...dto, status: dto.status }, existing.publishedAt) } : {}),
       },
     });

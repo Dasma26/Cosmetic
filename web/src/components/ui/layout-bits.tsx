@@ -58,7 +58,7 @@ export function SearchInput({ value, onChange, placeholder, className }: { value
 export function Tabs<T extends string>({ tabs, value, onChange, className }: { tabs: { key: T; label: ReactNode; count?: number; icon?: LucideIcon }[]; value: T; onChange: (key: T) => void; className?: string }) {
   const id = useId();
   return (
-    <div className={cx('-mx-4 overflow-x-auto px-4 sm:mx-0 sm:px-0', className)}>
+    <div className={cx('-mx-4 overflow-x-auto px-4 scrollbar-none sm:mx-0 sm:px-0', className)}>
       <div className="flex min-w-max gap-1 border-b border-line">
         {tabs.map((tab) => {
           const active = tab.key === value;

@@ -34,6 +34,7 @@ export function ProductCardView({ product: p, index = 0, instant = false, compac
   const [adding, setAdding] = useState(false);
   const liked = wish.has(p.id);
   const href = `/boutique/${p.slug}`;
+  const badge = compact ? '!px-2 !py-0.5 !text-[0.65rem] sm:!px-2.5 sm:!text-xs' : undefined;
   const canQuickAdd = p.inStock && !!p.defaultVariantId && p.variantsCount <= 1;
 
   const quickAdd = async () => {
@@ -62,11 +63,12 @@ export function ProductCardView({ product: p, index = 0, instant = false, compac
         <Picture image={p.image} alt={L(p.name)} fit="contain" className="absolute inset-0 transition duration-700 group-hover:scale-[1.04]" sizes="(min-width:1024px) 25vw, 50vw" />
         {p.hoverImage && <Picture image={p.hoverImage} alt="" fit="contain" className="absolute inset-0 opacity-0 transition duration-500 group-hover:opacity-100" sizes="(min-width:1024px) 25vw, 50vw" />}
         <div className="absolute left-2 top-2 flex max-w-[60%] flex-col items-start gap-1 sm:left-3 sm:top-3">
-          {p.isNew && <Badge tone="primary">{t('Nouveau', 'New')}</Badge>}
-          {p.badges.includes('BESTSELLER') && <Badge tone="success">{t('Best-seller', 'Best seller')}</Badge>}
-          {p.badges.includes('LIMITED') && <Badge tone="warning">{t('Édition limitée', 'Limited edition')}</Badge>}
-          {p.compareAtCents && p.compareAtCents > p.priceCents && <Badge tone="danger">-{Math.round((1 - p.priceCents / p.compareAtCents) * 100)} %</Badge>}
-          {!p.inStock && <Badge tone="neutral">{t('Épuisé', 'Sold out')}</Badge>}
+          {/* Pastilles pleines : toujours lisibles, même sur une photo claire */}
+          {p.isNew && <Badge solid tone="primary" className={badge}>{t('Nouveau', 'New')}</Badge>}
+          {p.badges.includes('BESTSELLER') && <Badge solid tone="success" className={badge}>{t('Best-seller', 'Best seller')}</Badge>}
+          {p.badges.includes('LIMITED') && <Badge solid tone="warning" className={badge}>{t('Édition limitée', 'Limited edition')}</Badge>}
+          {p.compareAtCents && p.compareAtCents > p.priceCents && <Badge solid tone="danger" className={badge}>-{Math.round((1 - p.priceCents / p.compareAtCents) * 100)} %</Badge>}
+          {!p.inStock && <Badge solid tone="neutral" className={badge}>{t('Épuisé', 'Sold out')}</Badge>}
         </div>
       </Link>
 

@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useRouter } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { Trash2 } from 'lucide-react';
+import { CircleAlert, Trash2 } from 'lucide-react';
 import { api, errorMessage } from '@/lib/api';
 import { slugify } from '@/lib/format';
 import { useI18n } from '@/lib/i18n';
@@ -17,6 +17,7 @@ import { useConfirm } from '@/components/ui/overlay';
 import { useToast } from '@/components/ui/toast';
 import { Block, BlockBuilder } from './block-editor';
 import { LockedForm } from './bits';
+import { useUnsavedGuard } from './unsaved-guard';
 
 interface ApiPage {
   id: string;
@@ -45,11 +46,16 @@ export function PageEditor({ id }: { id?: string }) {
   const [editing, setEditing] = useState(isNew);
   useEffect(() => { if (page) setForm(fromApi(page)); }, [page]);
   const set = <K extends keyof Form>(k: K, v: Form[K]) => setForm((f) => ({ ...f, [k]: v }));
+  // Modifications en cours non enregistrées (ex. vidéo téléversée mais page pas encore enregistrée)
+  const dirty = editing && JSON.stringify(form) !== JSON.stringify(page ? fromApi(page) : blank());
+  useUnsavedGuard(dirty);
 
+  // SEO : on n'envoie que les champs remplis (un titre vide {} ne doit pas remplacer le titre par défaut du site)
+  const compactSeo = (seo: Record<string, Localized>) => Object.fromEntries(Object.entries(seo).filter(([, v]) => Object.keys(v).length));
   const clean = (l: Localized) => Object.fromEntries(Object.entries(l).filter(([, v]) => v?.trim()));
   const save = async () => {
     if (!Object.values(form.title).some((v) => v?.trim())) throw new Error(t('Le titre est obligatoire', 'The title is required'));
-    const body = { title: clean(form.title), ...(form.slug.trim() && !page?.protected ? { slug: slugify(form.slug) } : {}), status: form.status, ...(form.status === 'SCHEDULED' && form.publishedAt ? { publishedAt: new Date(form.publishedAt).toISOString() } : {}), blocks: form.blocks, seo: { title: clean(form.seoTitle), description: clean(form.seoDescription) } };
+    const body = { title: clean(form.title), ...(form.slug.trim() && !page?.protected ? { slug: slugify(form.slug) } : {}), status: form.status, ...(form.status === 'SCHEDULED' && form.publishedAt ? { publishedAt: new Date(form.publishedAt).toISOString() } : {}), blocks: form.blocks, seo: compactSeo({ title: clean(form.seoTitle), description: clean(form.seoDescription) }) };
     if (isNew) {
       const created = await api.post<{ id: string }>('/admin/content/pages', body);
       toast.success(t('Page créée', 'Page created'));
@@ -71,7 +77,8 @@ export function PageEditor({ id }: { id?: string }) {
     <>
       <PageHeader back={{ href: '/admin/contenu', label: t('Contenu du site', 'Site content') }} title={isNew ? t('Nouvelle page', 'New page') : L(page?.title)} eyebrow={page?.protected ? <Badge tone="info">{t('Page système', 'System page')}</Badge> : undefined}
         actions={!isNew && !page?.protected ? <Button variant="ghost" size="sm" icon={Trash2} className="text-bad" onClick={async () => { if (await confirm({ title: t('Supprimer cette page ?', 'Delete this page?'), danger: true })) remove.mutate(); }}>{t('Supprimer', 'Delete')}</Button> : undefined} />
-      <LockedForm editing={editing} onEdit={() => setEditing(true)} onCancel={() => { if (page) setForm(fromApi(page)); setEditing(false); }} onSave={save}>
+      <LockedForm editing={editing} onEdit={() => setEditing(true)} onCancel={() => { if (page) setForm(fromApi(page)); setEditing(false); }} onSave={save}
+        extra={dirty ? <span className="inline-flex items-center gap-1.5 px-2 text-xs font-medium text-warn"><CircleAlert className="h-4 w-4" />{t('Non enregistré', 'Unsaved')}</span> : undefined}>
         <div className="grid gap-6 xl:grid-cols-[1fr_340px]">
           <div className="space-y-6">
             <Section title={t('Contenu', 'Content')} description={t('Empilez des blocs : ils s’affichent dans cet ordre sur le site et l’application.', 'Stack blocks: they appear in this order on the site.')}>

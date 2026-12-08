@@ -156,7 +156,7 @@ export function ContentPage({ slug }: { slug: string }) {
     if (legacy) router.replace('/boutique');
   }, [legacy, router]);
   const { data, isLoading, isError } = useQuery({ queryKey: ['site-page', slug, locale], queryFn: () => api.get<SitePage>(`/site/pages/${slug}`), retry: false, enabled: !legacy });
-  usePageMeta(data?.seo?.title || data?.title, data?.seo?.description || undefined);
+  usePageMeta((typeof data?.seo?.title === 'string' && data.seo.title.trim()) || data?.title, data?.seo?.description);
   if (legacy || isLoading) return <PageLoader />;
   if (isError || !data)
     return (
