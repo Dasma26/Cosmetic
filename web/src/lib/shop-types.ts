@@ -176,8 +176,12 @@ export interface PublicService {
   priceFrom: boolean;
   depositType: string;
   depositValue: number;
+  /** Acompte proposé (modifiable par la cliente) */
   depositCents: number;
+  /** Ce qui est exigé au minimum : FREE quand on peut réserver sans payer */
   paymentMode: PaymentMode;
+  /** Réservation possible sans rien payer en ligne */
+  payOnSite?: boolean;
   options: ServiceOption[];
   images: MediaImage[];
 }
@@ -186,7 +190,12 @@ export interface BookingQuote {
   durationMinutes: number;
   priceCents: number;
   paymentMode: PaymentMode;
+  /** Acompte proposé (pré-rempli, modifiable par la cliente) */
   depositCents: number;
+  /** Acompte minimum accepté en ligne */
+  minDepositCents?: number;
+  /** Réservation possible sans rien payer en ligne */
+  payOnSite?: boolean;
   balanceCents: number;
   options: { id: string; name: Localized; priceCents: number; extraMinutes: number }[];
 }

@@ -3,7 +3,7 @@
 import { useEffect, useState } from 'react';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
-import { ArrowDown, ArrowUp, Check, CircleDollarSign, Clock, Gift, ImagePlus, Pencil, Plus, Sparkles, Trash2, Wallet, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, Clock, ImagePlus, Pencil, Plus, Sparkles, Trash2, Wallet, X } from 'lucide-react';
 import { api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { cx } from '@/lib/format';
@@ -34,6 +34,7 @@ interface Svc {
   depositValue: number;
   depositCents: number;
   paymentMode?: 'FREE' | 'DEPOSIT' | 'FULL';
+  payOnSite?: boolean;
   isActive: boolean;
   options: Option[];
   images: { mediaId: string; frame: string; thumbUrl: string | null; url: string | null }[];
@@ -111,7 +112,8 @@ export default function ServicesPage() {
                 <div className="flex flex-wrap gap-2 text-sm text-muted">
                   <span className="inline-flex items-center gap-1"><Clock className="h-4 w-4" />{dur(s.durationMinutes)}</span>
                   <span className="inline-flex items-center gap-1"><Wallet className="h-4 w-4" />{s.priceFrom ? `${t('dès', 'from')} ` : ''}{money(s.priceCents)}</span>
-                  {s.paymentMode === 'FULL' ? <Badge tone="warning">{t('Paiement intégral', 'Full payment')}</Badge> : s.depositCents > 0 ? <Badge tone="info">{t('Acompte', 'Deposit')} {money(s.depositCents)}</Badge> : <Badge tone="success">{t('Gratuit', 'Free')}</Badge>}
+                  {s.payOnSite !== false ? <Badge tone="success">{t('Réservation gratuite', 'Free booking')}</Badge> : <Badge tone="warning">{t('Acompte exigé', 'Deposit required')}</Badge>}
+                  {s.priceCents > 0 && s.depositCents > 0 && <Badge tone="info">{t('Acompte proposé', 'Suggested deposit')} {money(s.depositCents)}</Badge>}
                 </div>
                 <p className="text-xs text-muted">{s.options.length} {t('option(s)', 'option(s)')} · {s.appointmentsCount ?? 0} {t('rendez-vous', 'appointment(s)')}</p>
                 {can('agenda') && (
@@ -142,18 +144,13 @@ function ServiceDrawer({ draft, setDraft, editing, setEditing, saving, onSave, o
   useEffect(() => setLocal(draft), [draft]);
   const d = local;
   const set = (patch: Partial<Draft>) => d && setLocal({ ...d, ...patch });
-  const [mode, setMode] = useState<'FREE' | 'DEPOSIT' | 'FULL'>('FREE');
-  useEffect(() => {
-    if (!draft) return;
-    const full = draft.depositType === 'PERCENT' ? draft.depositValue >= 100 : draft.depositType === 'AMOUNT' && draft.priceCents > 0 && draft.depositValue >= draft.priceCents;
-    setMode(draft.depositType === 'NONE' ? 'FREE' : full ? 'FULL' : 'DEPOSIT');
-  }, [draft]);
-  const chooseMode = (m: 'FREE' | 'DEPOSIT' | 'FULL') => {
+  // Acompte proposé à la cliente : réglage général (NONE), pourcentage ou montant fixe — elle peut toujours le modifier
+  const depositKind: 'NONE' | 'PERCENT' | 'AMOUNT' = !d || d.depositType === 'NONE' || (d.depositType === 'PERCENT' && d.depositValue >= 100) ? 'NONE' : d.depositType;
+  const chooseKind = (k: 'NONE' | 'PERCENT' | 'AMOUNT') => {
     if (!d) return;
-    setMode(m);
-    if (m === 'FREE') set({ depositType: 'NONE', depositValue: 0 });
-    else if (m === 'FULL') set({ depositType: 'PERCENT', depositValue: 100 });
-    else set({ depositType: 'PERCENT', depositValue: d.depositType === 'PERCENT' && d.depositValue > 0 && d.depositValue < 100 ? d.depositValue : 30 });
+    if (k === 'NONE') set({ depositType: 'NONE', depositValue: 0 });
+    else if (k === 'PERCENT') set({ depositType: 'PERCENT', depositValue: d.depositType === 'PERCENT' && d.depositValue > 0 && d.depositValue < 100 ? d.depositValue : 30 });
+    else set({ depositType: 'AMOUNT', depositValue: d.depositType === 'AMOUNT' && d.depositValue > 0 ? d.depositValue : Math.round((d.priceCents * 0.3) / 100) * 100 });
   };
   const valid = !!d && Object.values(d.name).some((v) => v?.trim()) && d.priceCents >= 0 && d.durationMinutes >= 5;
   const deposit = d ? (d.depositType === 'PERCENT' ? Math.round((d.priceCents * Math.min(100, d.depositValue)) / 100) : d.depositType === 'AMOUNT' ? Math.min(d.priceCents, d.depositValue) : 0) : 0;
@@ -175,35 +172,16 @@ function ServiceDrawer({ draft, setDraft, editing, setEditing, saving, onSave, o
             <Switch checked={d.priceFrom} onChange={(v) => set({ priceFrom: v })} label={t('Afficher « à partir de »', 'Show “from” price')} description={t('Le prix final dépend des options choisies.', 'The final price depends on the chosen options.')} />
             <div className="card-soft space-y-4 p-4">
               <div>
-                <p className="font-semibold">{t('Paiement à la réservation', 'Payment when booking')}</p>
-                <p className="text-xs text-muted">{t('Choisissez ce que la cliente règle en ligne pour valider son rendez-vous.', 'Choose what the customer pays online to confirm the appointment.')}</p>
+                <p className="font-semibold">{t('Acompte proposé', 'Suggested deposit')}</p>
+                <p className="text-xs text-muted">{t('Montant pré-rempli quand la cliente choisit « Verser un acompte » : elle peut le modifier, payer sur place ou tout régler (Réglages › Rendez-vous).', 'Pre-filled when the customer picks “Pay a deposit”: she can change it, pay on site or pay in full (Settings › Appointments).')}</p>
               </div>
-              <div role="radiogroup" className="grid gap-3 sm:grid-cols-3">
-                {([
-                  { v: 'FREE', icon: Gift, title: t('Réservation gratuite', 'Free booking'), desc: t('Rien à payer en ligne', 'Nothing to pay online') },
-                  { v: 'DEPOSIT', icon: Wallet, title: t('Paiement partiel', 'Partial payment'), desc: t('Acompte, solde sur place', 'Deposit, balance on site') },
-                  { v: 'FULL', icon: CircleDollarSign, title: t('Paiement intégral', 'Full payment'), desc: t('Tout réglé en ligne', 'All paid online') },
-                ] as const).map((m) => (
-                  <button key={m.v} type="button" role="radio" aria-checked={mode === m.v} onClick={() => chooseMode(m.v)}
-                    className={cx('relative rounded-2xl border p-3 text-left transition', mode === m.v ? 'border-primary bg-primary/5 ring-2 ring-primary/30' : 'border-line hover:border-primary/50')}>
-                    <m.icon className={cx('mb-1.5 h-5 w-5', mode === m.v ? 'text-primary' : 'text-muted')} />
-                    <span className="block text-sm font-semibold">{m.title}</span>
-                    <span className="block text-xs text-muted">{m.desc}</span>
-                    {mode === m.v && <motion.span layoutId="pay-mode-check" className="absolute right-2 top-2 grid h-5 w-5 place-items-center rounded-full bg-primary text-on-primary"><Check className="h-3 w-3" /></motion.span>}
-                  </button>
-                ))}
-              </div>
-              {mode === 'DEPOSIT' && (
-                <div className="space-y-3">
-                  <SegmentedControl value={d.depositType === 'AMOUNT' ? 'AMOUNT' : 'PERCENT'} onChange={(v) => set({ depositType: v, depositValue: v === 'PERCENT' ? 30 : Math.round(d.priceCents * 0.3) })} options={[{ value: 'PERCENT', label: t('En pourcentage', 'Percentage') }, { value: 'AMOUNT', label: t('Montant fixe', 'Fixed amount') }]} />
-                  {d.depositType !== 'AMOUNT' && <Field label={t('Pourcentage du prix (1 à 99 %)', 'Share of the price (1–99%)')}><Input type="number" min={1} max={99} value={d.depositValue} onChange={(e) => set({ depositValue: Math.min(99, Math.max(1, Number(e.target.value) || 1)) })} /></Field>}
-                  {d.depositType === 'AMOUNT' && <Field label={t('Montant de l’acompte', 'Deposit amount')}><MoneyInput cents={d.depositValue} onChange={(c) => set({ depositValue: Math.min(c ?? 0, Math.max(0, d.priceCents - 1)) })} /></Field>}
-                </div>
-              )}
+              <SegmentedControl value={depositKind} onChange={chooseKind} options={[{ value: 'NONE', label: t('Réglage général', 'General setting') }, { value: 'PERCENT', label: t('Pourcentage', 'Percentage') }, { value: 'AMOUNT', label: t('Montant fixe', 'Fixed amount') }]} />
+              {depositKind === 'PERCENT' && <Field label={t('Pourcentage du prix (1 à 99 %)', 'Share of the price (1–99%)')}><Input type="number" min={1} max={99} value={d.depositValue} onChange={(e) => set({ depositValue: Math.min(99, Math.max(1, Number(e.target.value) || 1)) })} /></Field>}
+              {depositKind === 'AMOUNT' && <Field label={t('Montant proposé', 'Suggested amount')}><MoneyInput cents={d.depositValue} onChange={(c) => set({ depositValue: Math.max(0, c ?? 0) })} /></Field>}
               <p className="rounded-2xl bg-soft px-3 py-2 text-sm text-muted">
-                {mode === 'FREE' && t('La cliente réserve sans rien payer : le rendez-vous est confirmé tout de suite ou après votre validation (réglage « confirmation automatique »).', 'The customer books without paying: the appointment is confirmed immediately or after your approval (“auto-confirm” setting).')}
-                {mode === 'DEPOSIT' && <>{t('Acompte demandé :', 'Deposit requested:')} <strong className="text-ink">{money(deposit)}</strong> · {t('reste sur place :', 'balance on site:')} <strong className="text-ink">{money(Math.max(0, d.priceCents - deposit))}</strong>. {t('Elle peut aussi choisir de tout payer.', 'She can also choose to pay everything.')}</>}
-                {mode === 'FULL' && <>{t('Montant réglé en ligne :', 'Paid online:')} <strong className="text-ink">{money(d.priceCents)}</strong> {t('(options comprises).', '(options included).')}</>}
+                {depositKind === 'NONE'
+                  ? t('L’acompte proposé suit le pourcentage défini dans Réglages › Rendez-vous.', 'The suggested deposit follows the percentage set in Settings › Appointments.')
+                  : <>{t('Acompte proposé :', 'Suggested deposit:')} <strong className="text-ink">{money(deposit)}</strong> · {t('reste sur place :', 'balance on site:')} <strong className="text-ink">{money(Math.max(0, d.priceCents - deposit))}</strong> {t('(hors options).', '(before options).')}</>}
               </p>
             </div>
 

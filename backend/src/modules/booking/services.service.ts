@@ -1,6 +1,7 @@
 import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
 import type { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
+import { TenantsService } from '../tenants/tenants.service';
 import { slugify, t } from '../../common/utils';
 import { presentMedia } from '../media/media.presenter';
 import type { ServiceDto } from './booking.dto';
@@ -18,34 +19,83 @@ export function paymentModeOf(priceCents: number, depositCents: number): 'FREE' 
   return depositCents >= priceCents ? 'FULL' : 'DEPOSIT';
 }
 
+/** Stripe refuse les paiements inférieurs à 0,50 € */
+const STRIPE_MIN_CENTS = 50;
+
+/** Règles de paiement des rendez-vous (Réglages › Rendez-vous) */
+export interface PaymentPolicy {
+  /** Réservation possible sans rien payer en ligne */
+  payOnSite: boolean;
+  /** Acompte proposé quand la prestation n'en définit pas (% du prix) */
+  defaultDepositPercent: number;
+  /** Acompte minimum accepté en ligne (centimes) */
+  minDepositCents: number;
+}
+
 @Injectable()
 export class ServicesService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    private readonly tenants: TenantsService,
+  ) {}
+
+  async policy(tenantId: string): Promise<PaymentPolicy> {
+    const b = (await this.tenants.getSettings(tenantId)).booking as Record<string, unknown>;
+    const pct = Number(b.defaultDepositPercent);
+    const min = Number(b.minDepositCents);
+    return {
+      payOnSite: b.payOnSite !== false,
+      defaultDepositPercent: Number.isInteger(pct) && pct >= 1 && pct <= 99 ? pct : 30,
+      minDepositCents: Number.isInteger(min) ? Math.max(STRIPE_MIN_CENTS, min) : 500,
+    };
+  }
+
+  /** Acompte minimum pour un prix donné (jamais plus que le prix lui-même) */
+  minDeposit(priceCents: number, policy: PaymentPolicy) {
+    return Math.min(priceCents, policy.minDepositCents);
+  }
+
+  /**
+   * Acompte proposé à la cliente (pré-rempli, modifiable) : celui de la prestation, sinon le pourcentage par défaut.
+   * Un acompte réglé à 100 % n'a pas de sens comme proposition : on retombe alors sur le pourcentage par défaut.
+   */
+  suggestedDeposit(service: { depositType: string; depositValue: number }, priceCents: number, policy: PaymentPolicy) {
+    if (priceCents <= 0) return 0;
+    const own = this.deposit(service, priceCents);
+    const raw = own > 0 && own < priceCents ? own : Math.round((priceCents * policy.defaultDepositPercent) / 100);
+    return Math.min(priceCents, Math.max(this.minDeposit(priceCents, policy), raw));
+  }
+
+  /** Mode affiché sur le site : « réservation gratuite » si l'on peut payer sur place, sinon le minimum exigé */
+  publicMode(priceCents: number, suggested: number, policy: PaymentPolicy) {
+    if (priceCents <= 0 || policy.payOnSite) return 'FREE' as const;
+    return paymentModeOf(priceCents, suggested);
+  }
 
   // ─── Public ────────────────────────────────────────────────────────────────
 
   async listPublic(tenantId: string) {
-    const rows = await this.prisma.service.findMany({ where: { tenantId, isActive: true }, include: INCLUDE, orderBy: { position: 'asc' } });
-    return rows.map((s) => this.present(s));
+    const [rows, policy] = await Promise.all([this.prisma.service.findMany({ where: { tenantId, isActive: true }, include: INCLUDE, orderBy: { position: 'asc' } }), this.policy(tenantId)]);
+    return rows.map((s) => this.present(s, false, policy));
   }
 
   async getPublic(tenantId: string, slugOrId: string) {
     const service = await this.prisma.service.findFirst({ where: { tenantId, isActive: true, OR: [{ slug: slugOrId }, { id: slugOrId }] }, include: INCLUDE });
     if (!service) throw new NotFoundException('Prestation introuvable');
-    return this.present(service);
+    return this.present(service, false, await this.policy(tenantId));
   }
 
   // ─── Admin ─────────────────────────────────────────────────────────────────
 
   async listAdmin(tenantId: string) {
-    const rows = await this.prisma.service.findMany({ where: { tenantId }, include: { ...INCLUDE, _count: { select: { appointments: true } } }, orderBy: { position: 'asc' } });
-    return rows.map((s) => ({ ...this.present(s, true), appointmentsCount: s._count.appointments }));
+    const [rows, policy] = await Promise.all([this.prisma.service.findMany({ where: { tenantId }, include: { ...INCLUDE, _count: { select: { appointments: true } } }, orderBy: { position: 'asc' } }), this.policy(tenantId)]);
+    return rows.map((s) => ({ ...this.present(s, true, policy), appointmentsCount: s._count.appointments }));
   }
 
   async getAdmin(tenantId: string, id: string) {
     const service = await this.prisma.service.findFirst({ where: { id, tenantId }, include: INCLUDE });
     if (!service) throw new NotFoundException('Prestation introuvable');
-    return this.present(service, true);
+    return this.present(service, true, await this.policy(tenantId));
   }
 
   async create(tenantId: string, dto: ServiceDto) {
@@ -102,10 +152,14 @@ export class ServicesService {
     });
     const durationMinutes = service.durationMinutes + options.reduce((s, o) => s + o.extraMinutes, 0);
     const priceCents = service.priceCents + options.reduce((s, o) => s + o.priceCents, 0);
-    const depositCents = this.deposit(service, priceCents);
-    const mode = paymentModeOf(priceCents, depositCents);
+    const policy = await this.policy(tenantId);
+    // Acompte proposé (modifiable par la cliente) ; « paymentMode » = ce qui est exigé au minimum
+    const depositCents = this.suggestedDeposit(service, priceCents, policy);
     return {
-      paymentMode: mode,
+      paymentMode: this.publicMode(priceCents, depositCents, policy),
+      policy,
+      payOnSite: priceCents <= 0 || policy.payOnSite,
+      minDepositCents: this.minDeposit(priceCents, policy),
       service,
       options,
       durationMinutes,
@@ -125,7 +179,8 @@ export class ServicesService {
 
   // ─── Interne ───────────────────────────────────────────────────────────────
 
-  private present(s: ServiceFull, admin = false) {
+  private present(s: ServiceFull, admin: boolean, policy: PaymentPolicy) {
+    const suggested = this.suggestedDeposit(s, s.priceCents, policy);
     return {
       id: s.id,
       slug: s.slug,
@@ -138,8 +193,9 @@ export class ServicesService {
       priceFrom: s.priceFrom,
       depositType: s.depositType,
       depositValue: s.depositValue,
-      depositCents: this.deposit(s, s.priceCents),
-      paymentMode: paymentModeOf(s.priceCents, this.deposit(s, s.priceCents)),
+      depositCents: suggested,
+      paymentMode: this.publicMode(s.priceCents, suggested, policy),
+      payOnSite: s.priceCents <= 0 || policy.payOnSite,
       isActive: s.isActive,
       position: s.position,
       options: s.options

@@ -5,7 +5,7 @@ import { usePathname, useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowLeft, CalendarCheck, CalendarDays, Camera, Check, CheckCircle2, Clock, CreditCard, FlaskConical, Loader2, LogIn, Sparkles, Timer, X } from 'lucide-react';
+import { ArrowLeft, CalendarCheck, CalendarDays, Camera, Check, CircleDollarSign, Clock, CreditCard, FlaskConical, Gift, Loader2, LogIn, Sparkles, Timer, Wallet, X } from 'lucide-react';
 import { api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { cx } from '@/lib/format';
@@ -17,7 +17,7 @@ import { Button } from '@/components/ui/button';
 import { EmptyState, ErrorState, PageLoader } from '@/components/ui/feedback';
 import { Checkbox, Field, Input, Textarea } from '@/components/ui/form';
 import { useToast } from '@/components/ui/toast';
-import { PaymentModeBadge, usePaymentModeMeta } from './payment-mode';
+import { PaymentModeBadge } from './payment-mode';
 import { Picture } from './picture';
 import { ServiceCard } from './parts';
 import { StripePay } from './stripe-pay';
@@ -25,6 +25,16 @@ import { usePageMeta } from './use-page-meta';
 
 type Step = 'service' | 'options' | 'slot' | 'details';
 const ORDER: Step[] = ['service', 'options', 'slot', 'details'];
+
+type PayChoice = 'ON_SITE' | 'DEPOSIT' | 'FULL';
+
+/** « 42 », « 42,5 », « 42.50 € » → centimes (null si illisible) */
+const parseEuros = (raw: string): number | null => {
+  const n = Number.parseFloat(raw.replace(/\s/g, '').replace(',', '.').replace(/[^\d.]/g, ''));
+  return Number.isFinite(n) ? Math.round(n * 100) : null;
+};
+/** Centimes → texte du champ (« 42 » ou « 42,50 ») */
+const eurosText = (cents: number) => (cents % 100 === 0 ? String(cents / 100) : (cents / 100).toFixed(2).replace('.', ','));
 
 const duration = (m: number) => (m >= 60 ? `${Math.floor(m / 60)} h${m % 60 ? String(m % 60).padStart(2, '0') : ''}` : `${m} min`);
 
@@ -66,7 +76,8 @@ export function BookingView() {
   const [photos, setPhotos] = useState<string[]>([]);
   const [uploading, setUploading] = useState(false);
   const [terms, setTerms] = useState(false);
-  const [payFull, setPayFull] = useState(false);
+  const [choice, setChoice] = useState<PayChoice>('ON_SITE');
+  const [depositText, setDepositText] = useState('');
   const [result, setResult] = useState<BookingResult | null>(null);
   const [done, setDone] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -100,12 +111,37 @@ export function BookingView() {
     placeholderData: (p) => p,
   });
   const q = quote.data;
-  const mode = q?.paymentMode ?? service?.paymentMode ?? 'FREE';
-  // Montant à régler en ligne maintenant : rien (gratuit), l'acompte, ou la totalité (prestation à 100 % ou choix de la cliente)
-  const dueNow = !q ? 0 : mode === 'FREE' ? 0 : mode === 'DEPOSIT' && payFull ? q.priceCents : q.depositCents;
-  const balance = q ? Math.max(0, q.priceCents - dueNow) : 0;
-  const modeMeta = usePaymentModeMeta();
-  useEffect(() => { setPayFull(false); }, [service?.id]);
+  const price = q?.priceCents ?? 0;
+  const payOnSite = q ? q.payOnSite ?? q.paymentMode === 'FREE' : true;
+  const minDeposit = Math.min(price, q?.minDepositCents ?? 500);
+  // Prestation ou options changées : on repart de l'acompte proposé par la boutique (et du paiement sur place si permis)
+  useEffect(() => {
+    if (!q) return;
+    setChoice((c) => (c === 'ON_SITE' && !payOnSite ? 'DEPOSIT' : c));
+    setDepositText(eurosText(q.depositCents));
+  }, [q?.priceCents, q?.depositCents, payOnSite]); // eslint-disable-line react-hooks/exhaustive-deps
+  useEffect(() => { setChoice('ON_SITE'); }, [service?.id]);
+  const effectiveChoice: PayChoice = price <= 0 ? 'ON_SITE' : choice === 'ON_SITE' && !payOnSite ? 'DEPOSIT' : choice;
+  const typedDeposit = parseEuros(depositText);
+  const depositCents = typedDeposit === null ? 0 : Math.min(price, typedDeposit);
+  const depositError =
+    effectiveChoice !== 'DEPOSIT' ? null
+    : typedDeposit === null || typedDeposit <= 0 ? t('Indiquez le montant de votre acompte.', 'Enter your deposit amount.')
+    : typedDeposit < minDeposit ? t(`L’acompte minimum est de ${money(minDeposit)}.`, `The minimum deposit is ${money(minDeposit)}.`)
+    : null;
+  // Montant à régler en ligne maintenant : rien (sur place), l'acompte choisi, ou la totalité
+  const dueNow = !q ? 0 : effectiveChoice === 'FULL' ? price : effectiveChoice === 'DEPOSIT' ? depositCents : 0;
+  const balance = q ? Math.max(0, price - dueNow) : 0;
+  const mode = dueNow <= 0 ? 'FREE' : dueNow >= price ? 'FULL' : 'DEPOSIT';
+  const quickAmounts = useMemo(() => {
+    if (!q || price <= 0) return [];
+    const list = [
+      { key: 'min', label: t('Minimum', 'Minimum'), cents: minDeposit },
+      { key: 'suggested', label: t('Proposé', 'Suggested'), cents: q.depositCents },
+      { key: 'half', label: '50 %', cents: Math.round(price / 200) * 100 },
+    ].filter((x) => x.cents >= minDeposit && x.cents < price);
+    return list.filter((x, i) => list.findIndex((y) => y.cents === x.cents) === i);
+  }, [q, price, minDeposit, t]);
 
   const groups = useMemo(() => {
     const m = new Map<string, PublicService['options']>();
@@ -114,7 +150,7 @@ export function BookingView() {
   }, [service]);
 
   const create = useMutation({
-    mutationFn: () => api.post<BookingResult>('/booking/appointments', { serviceId: service!.id, optionIds, startAt: start, customerNotes: notes.trim() || undefined, inspirationUrls: photos, phone: phone.trim() || undefined, locale, acceptTerms: terms, payInFull: payFull || undefined }),
+    mutationFn: () => api.post<BookingResult>('/booking/appointments', { serviceId: service!.id, optionIds, startAt: start, customerNotes: notes.trim() || undefined, inspirationUrls: photos, phone: phone.trim() || undefined, locale, acceptTerms: terms, paymentChoice: effectiveChoice, depositAmountCents: effectiveChoice === 'DEPOSIT' ? depositCents : undefined }),
     onSuccess: (r) => {
       if (!r.payment.required) setDone(true);
       setResult(r);
@@ -178,7 +214,7 @@ export function BookingView() {
             <div><dt className="label">{t('Référence', 'Reference')}</dt><dd className="font-medium">{a.number}</dd></div>
             <div>
               <dt className="label">{a.paymentMode === 'FREE' ? t('Paiement', 'Payment') : a.paymentMode === 'FULL' ? t('Payé en totalité', 'Paid in full') : t('Acompte réglé', 'Deposit paid')}</dt>
-              <dd className="font-medium">{a.paymentMode === 'FREE' ? t('Réservation gratuite', 'Free booking') : money(a.depositPaidCents || a.depositCents)}</dd>
+              <dd className="font-medium">{a.paymentMode === 'FREE' ? t(`Sur place · ${money(a.priceCents)}`, `On site · ${money(a.priceCents)}`) : money(a.depositPaidCents || a.depositCents)}</dd>
             </div>
             {a.paymentMode === 'DEPOSIT' && <div><dt className="label">{t('Reste à régler sur place', 'Balance due on site')}</dt><dd className="font-medium">{money(Math.max(0, a.priceCents - (a.depositPaidCents || a.depositCents)))}</dd></div>}
           </dl>
@@ -314,39 +350,78 @@ export function BookingView() {
                       </div>
                     </div>
                     {service.instructions && <p className="rounded-2xl bg-soft p-4 text-sm"><strong>{t('À savoir : ', 'Good to know: ')}</strong>{L(service.instructions)}</p>}
-                    {/* Paiement : gratuit, acompte (avec option « tout payer »), ou intégral */}
-                    <div className="card space-y-3 p-5">
-                      <h3 className="flex items-center gap-2 font-heading text-lg font-semibold"><CreditCard className="h-5 w-5 text-primary" />{t('Paiement', 'Payment')}</h3>
-                      {mode === 'FREE' && (
-                        <p className="flex items-start gap-3 rounded-2xl border border-ok/30 bg-ok/10 p-4 text-sm"><CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-ok" /><span><strong>{modeMeta.FREE.label}</strong> — {t('rien à payer en ligne. Vous réglerez la prestation sur place.', 'nothing to pay online. You pay for the service on site.')}</span></p>
-                      )}
-                      {mode === 'FULL' && q && (
-                        <p className="flex items-start gap-3 rounded-2xl border border-primary/30 bg-primary/5 p-4 text-sm"><CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-primary" /><span><strong>{modeMeta.FULL.label}</strong> — {t(`${money(q.priceCents)} réglés en ligne pour valider le rendez-vous.`, `${money(q.priceCents)} paid online to secure the appointment.`)}</span></p>
-                      )}
-                      {mode === 'DEPOSIT' && q && (
-                        <div role="radiogroup" className="grid gap-3 sm:grid-cols-2">
-                          {[
-                            { full: false, title: t('Verser l’acompte', 'Pay the deposit'), amount: q.depositCents, note: t(`Reste ${money(q.priceCents - q.depositCents)} sur place`, `${money(q.priceCents - q.depositCents)} left to pay on site`) },
-                            { full: true, title: t('Payer la totalité', 'Pay in full'), amount: q.priceCents, note: t('Rien à régler le jour J', 'Nothing to pay on the day') },
-                          ].map((o) => (
-                            <button key={String(o.full)} type="button" role="radio" aria-checked={payFull === o.full} onClick={() => setPayFull(o.full)}
-                              className={cx('rounded-2xl border p-4 text-left transition', payFull === o.full ? 'border-primary bg-primary/5 ring-2 ring-primary/30' : 'border-line hover:border-primary/50')}>
-                              <span className="flex items-center justify-between gap-2 font-medium">{o.title}<span className={cx('grid h-5 w-5 place-items-center rounded-full border', payFull === o.full ? 'border-primary bg-primary text-on-primary' : 'border-line')}>{payFull === o.full && <Check className="h-3 w-3" />}</span></span>
-                              <span className="mt-1 block font-heading text-xl font-semibold text-primary">{money(o.amount)}</span>
-                              <span className="text-xs text-muted">{o.note}</span>
-                            </button>
-                          ))}
+                    {/* Paiement : la cliente choisit — sur place (gratuit), acompte du montant de son choix, ou totalité */}
+                    {q && price > 0 && (
+                      <div className="card space-y-4 p-5">
+                        <div>
+                          <h3 className="flex items-center gap-2 font-heading text-lg font-semibold"><CreditCard className="h-5 w-5 text-primary" />{t('Paiement', 'Payment')}</h3>
+                          <p className="mt-0.5 text-sm text-muted">{payOnSite ? t('Réservation gratuite : réglez sur place, ou avancez le montant de votre choix en ligne.', 'Free booking: pay on site, or pay any amount you like online now.') : t('Un acompte est demandé pour valider le créneau : vous en choisissez le montant.', 'A deposit is required to secure the slot: you choose the amount.')}</p>
                         </div>
-                      )}
-                    </div>
+                        <div role="radiogroup" aria-label={t('Mode de paiement', 'Payment method')} className={cx('grid gap-2.5', payOnSite ? 'sm:grid-cols-3' : 'sm:grid-cols-2')}>
+                          {[
+                            ...(payOnSite ? [{ v: 'ON_SITE' as const, icon: Gift, title: t('Payer sur place', 'Pay on site'), amount: t('0 € maintenant', '€0 now'), note: t('Réservation gratuite', 'Free booking') }] : []),
+                            { v: 'DEPOSIT' as const, icon: Wallet, title: t('Verser un acompte', 'Pay a deposit'), amount: money(effectiveChoice === 'DEPOSIT' && depositCents > 0 ? depositCents : q.depositCents), note: t('Montant au choix', 'Amount of your choice') },
+                            { v: 'FULL' as const, icon: CircleDollarSign, title: t('Payer la totalité', 'Pay in full'), amount: money(price), note: t('Rien à régler le jour J', 'Nothing to pay on the day') },
+                          ].map((o) => {
+                            const on = effectiveChoice === o.v;
+                            return (
+                              <button key={o.v} type="button" role="radio" aria-checked={on} onClick={() => setChoice(o.v)}
+                                className={cx('relative flex items-center gap-3 rounded-2xl border p-3.5 pr-10 text-left transition sm:flex-col sm:items-start sm:gap-1.5 sm:p-4', on ? 'border-primary bg-primary/5 ring-2 ring-primary/30' : 'border-line hover:border-primary/50')}>
+                                <span className={cx('grid h-10 w-10 shrink-0 place-items-center rounded-full transition-colors sm:h-9 sm:w-9', on ? 'bg-primary text-on-primary' : 'bg-soft text-primary')}><o.icon className="h-[1.1rem] w-[1.1rem]" /></span>
+                                <span className="min-w-0 flex-1">
+                                  <span className="block font-medium leading-tight">{o.title}</span>
+                                  <span className="block font-heading text-lg font-semibold text-primary sm:text-xl">{o.amount}</span>
+                                  <span className="block text-xs text-muted">{o.note}</span>
+                                </span>
+                                <span className={cx('absolute right-3 top-3 grid h-5 w-5 place-items-center rounded-full border transition', on ? 'border-primary bg-primary text-on-primary' : 'border-line')}>{on && <Check className="h-3 w-3" />}</span>
+                              </button>
+                            );
+                          })}
+                        </div>
+                        <AnimatePresence initial={false}>
+                          {effectiveChoice === 'DEPOSIT' && (
+                            <motion.div key="deposit" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} className="overflow-hidden">
+                              <div className="space-y-3 rounded-2xl bg-soft/70 p-4">
+                                <label htmlFor="deposit-amount" className="label !mb-0">{t('Montant de votre acompte', 'Your deposit amount')}</label>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <div className="relative w-36">
+                                    <input id="deposit-amount" inputMode="decimal" autoComplete="off" value={depositText} onChange={(e) => setDepositText(e.target.value)} onBlur={() => { if (typedDeposit !== null && typedDeposit > 0) setDepositText(eurosText(Math.min(price, typedDeposit))); }}
+                                      aria-invalid={!!depositError} className={cx('input !pr-9 text-lg font-semibold tabular-nums', depositError && '!border-bad')} />
+                                    <span className="pointer-events-none absolute right-3.5 top-1/2 -translate-y-1/2 font-semibold text-muted">€</span>
+                                  </div>
+                                  {quickAmounts.map((a) => (
+                                    <button key={a.key} type="button" onClick={() => setDepositText(eurosText(a.cents))}
+                                      className={cx('rounded-full border px-3 py-1.5 text-xs font-medium transition', typedDeposit === a.cents ? 'border-primary bg-primary text-on-primary' : 'border-line bg-canvas hover:border-primary hover:text-primary')}>
+                                      {a.label} · {money(a.cents)}
+                                    </button>
+                                  ))}
+                                </div>
+                                {price > minDeposit && (
+                                  <input type="range" aria-label={t('Ajuster l’acompte', 'Adjust the deposit')} min={minDeposit} max={price} step={100} value={Math.min(price, Math.max(minDeposit, typedDeposit ?? minDeposit))} onChange={(e) => setDepositText(eurosText(Number(e.target.value)))} className="w-full accent-[var(--c-primary)]" />
+                                )}
+                                {depositError ? (
+                                  <p className="text-sm font-medium text-bad">{depositError}</p>
+                                ) : (
+                                  <p className="text-sm text-muted">
+                                    {dueNow >= price
+                                      ? t('Ce montant couvre toute la prestation : rien à régler le jour J.', 'This covers the whole service: nothing to pay on the day.')
+                                      : <>{t('Reste à régler sur place :', 'Left to pay on site:')} <strong className="text-ink">{money(balance)}</strong> · {t(`minimum ${money(minDeposit)}`, `minimum ${money(minDeposit)}`)}</>}
+                                  </p>
+                                )}
+                              </div>
+                            </motion.div>
+                          )}
+                        </AnimatePresence>
+                      </div>
+                    )}
                     <div className="card space-y-2 p-5">
                       <Checkbox checked={terms} onChange={setTerms} label={<span>{t("J'accepte les ", 'I accept the ')}<Link href="/conditions-rendez-vous" target="_blank" className="text-primary underline">{t('conditions de rendez-vous', 'appointment terms')}</Link>{t(' (acompte, annulation).', ' (deposit, cancellation).')}</span>} />
                     </div>
                     {error && <p className="rounded-2xl border border-bad/30 bg-bad/10 px-4 py-3 text-sm text-bad">{error}</p>}
                     <div className="flex gap-3">
                       <Button variant="outline" icon={ArrowLeft} onClick={() => go('slot')}>{t('Retour', 'Back')}</Button>
-                      <Button className="flex-1 !py-3.5 sm:flex-none" disabled={!terms} loading={create.isPending} onClick={() => { setError(null); create.mutate(); }}>
-                        {dueNow > 0 ? (dueNow >= (q?.priceCents ?? 0) ? t(`Réserver · payer ${money(dueNow)}`, `Book · pay ${money(dueNow)}`) : t(`Réserver · acompte ${money(dueNow)}`, `Book · ${money(dueNow)} deposit`)) : t('Confirmer le rendez-vous', 'Confirm the appointment')}
+                      <Button className="flex-1 !py-3.5 sm:flex-none" disabled={!terms || !!depositError} loading={create.isPending} onClick={() => { setError(null); create.mutate(); }}>
+                        {dueNow > 0 ? (dueNow >= price ? t(`Réserver · payer ${money(dueNow)}`, `Book · pay ${money(dueNow)}`) : t(`Réserver · acompte ${money(dueNow)}`, `Book · ${money(dueNow)} deposit`)) : t('Réserver gratuitement', 'Book for free')}
                       </Button>
                     </div>
                   </>
@@ -393,10 +468,10 @@ export function BookingView() {
                   {start && <div className="flex justify-between gap-3"><dt className="flex items-center gap-1.5 text-muted"><CalendarDays className="h-4 w-4" />{t('Le', 'On')}</dt><dd className="text-right">{dateTime(start)}</dd></div>}
                   <div className="flex justify-between border-t border-line pt-2 font-semibold"><dt>{t('Prix', 'Price')}</dt><dd className="text-primary">{money(q?.priceCents ?? service.priceCents)}</dd></div>
                   <div className="flex items-center justify-between gap-2 text-muted"><dt>{t('Mode', 'Mode')}</dt><dd><PaymentModeBadge mode={mode} /></dd></div>
-                  {dueNow > 0 && (<>
-                    <div className="flex justify-between text-muted"><dt>{dueNow >= (q?.priceCents ?? 0) ? t('À régler maintenant', 'Pay now') : t('Acompte à régler', 'Deposit due')}</dt><dd>{money(dueNow)}</dd></div>
+                  {dueNow > 0 ? (<>
+                    <div className="flex justify-between text-muted"><dt>{dueNow >= price ? t('À régler maintenant', 'Pay now') : t('Acompte à régler', 'Deposit due')}</dt><dd>{money(dueNow)}</dd></div>
                     {balance > 0 && <div className="flex justify-between text-muted"><dt>{t('Reste sur place', 'Balance on site')}</dt><dd>{money(balance)}</dd></div>}
-                  </>)}
+                  </>) : price > 0 && <div className="flex justify-between text-muted"><dt>{t('À régler sur place', 'Pay on site')}</dt><dd>{money(price)}</dd></div>}
                 </dl>
                 <p className="flex items-start gap-2 rounded-2xl bg-soft p-3 text-xs text-muted"><Sparkles className="mt-0.5 h-3.5 w-3.5 shrink-0 text-primary" />{t(`Annulation gratuite jusqu’à ${site?.booking.cancelNoticeHours ?? 48} h avant le rendez-vous.`, `Free cancellation up to ${site?.booking.cancelNoticeHours ?? 48} h before.`)}</p>
               </div>

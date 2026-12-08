@@ -107,8 +107,12 @@ export class CreateAppointmentDto {
   @IsOptional() @IsString() @MaxLength(30) phone?: string;
   @IsOptional() @IsString() locale?: string;
   @IsBoolean() acceptTerms!: boolean;
-  /** Prestation avec acompte : la cliente choisit de régler la totalité dès maintenant */
+  /** Ancien client (application mobile) : régler la totalité dès maintenant */
   @IsOptional() @IsBoolean() payInFull?: boolean;
+  /** Choix de la cliente : rien en ligne (payer sur place), un acompte du montant de son choix, ou la totalité */
+  @IsOptional() @IsIn(['ON_SITE', 'DEPOSIT', 'FULL']) paymentChoice?: 'ON_SITE' | 'DEPOSIT' | 'FULL';
+  /** Montant de l'acompte choisi (centimes) — par défaut l'acompte proposé par la boutique */
+  @IsOptional() @Type(() => Number) @IsInt() @Min(0) depositAmountCents?: number;
 }
 
 export class RescheduleDto {

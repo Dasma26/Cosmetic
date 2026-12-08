@@ -75,7 +75,7 @@ export function AppointmentDrawer({ id, onClose }: { id: string | null; onClose:
 
             <dl className="grid grid-cols-2 gap-4">
               <Info label={t('Prix', 'Price')}>{money(a.priceCents)}</Info>
-              <Info label={a.paymentMode === 'FULL' ? t('Paiement en ligne', 'Online payment') : t('Acompte réglé', 'Deposit paid')}>{a.paymentMode === 'FREE' ? t('Réservation gratuite', 'Free booking') : `${money(a.depositPaidCents - a.depositRefundedCents)} / ${money(a.depositCents)}`}</Info>
+              <Info label={a.paymentMode === 'FREE' ? t('Paiement', 'Payment') : a.paymentMode === 'FULL' ? t('Paiement en ligne', 'Online payment') : t('Acompte réglé', 'Deposit paid')}>{a.paymentMode === 'FREE' ? t(`Sur place · ${money(a.priceCents)}`, `On site · ${money(a.priceCents)}`) : `${money(a.depositPaidCents - a.depositRefundedCents)} / ${money(a.depositCents)}`}</Info>
               <Info label={t('Reste à payer', 'Balance')}>{money(a.balanceCents)}</Info>
               <Info label={t('Créé le', 'Created')}>{dateTime(a.createdAt)}</Info>
             </dl>

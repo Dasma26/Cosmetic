@@ -61,7 +61,18 @@ export class BookingController {
   @Get('quote')
   async quote(@TenantId() tenantId: string, @Query() q: QuoteQuery) {
     const r = await this.services.quote(tenantId, q.serviceId, q.optionIds);
-    return { durationMinutes: r.durationMinutes, priceCents: r.priceCents, paymentMode: r.paymentMode, depositCents: r.depositCents, balanceCents: r.balanceCents, options: r.optionsSnapshot };
+    return {
+      durationMinutes: r.durationMinutes,
+      priceCents: r.priceCents,
+      paymentMode: r.paymentMode,
+      /** Acompte proposé (pré-rempli, modifiable par la cliente) */
+      depositCents: r.depositCents,
+      minDepositCents: r.minDepositCents,
+      /** Réservation possible sans rien payer en ligne */
+      payOnSite: r.payOnSite,
+      balanceCents: r.balanceCents,
+      options: r.optionsSnapshot,
+    };
   }
 
   /** Calendrier du mois : jours disponibles / complets */

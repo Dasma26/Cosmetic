@@ -65,6 +65,12 @@ export const DEFAULT_BOOKING = {
   reminders: [1440, 120],
   location: { fr: 'Adresse communiquée à la confirmation', en: 'Address shared upon confirmation' },
   requireAccount: true,
+  /** Réservation possible sans rien payer en ligne (la cliente peut quand même verser un acompte ou tout payer) */
+  payOnSite: true,
+  /** Acompte proposé par défaut quand la prestation n'a pas d'acompte propre (% du prix, modifiable par la cliente) */
+  defaultDepositPercent: 30,
+  /** Acompte minimum accepté en ligne (centimes) — Stripe refuse les paiements sous 0,50 € */
+  minDepositCents: 500,
 };
 
 export const DEFAULT_TAX = {

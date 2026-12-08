@@ -133,6 +133,9 @@ export class SettingsService {
         if (v.maxHorizonDays !== undefined && (!Number.isInteger(v.maxHorizonDays) || v.maxHorizonDays < 1 || v.maxHorizonDays > 365)) fail('L’horizon de réservation doit être compris entre 1 et 365 jours');
         if (v.slotStepMinutes !== undefined && ![10, 15, 20, 30, 45, 60].includes(v.slotStepMinutes)) fail('Pas de créneau invalide');
         if (v.holdMinutes !== undefined && (!Number.isInteger(v.holdMinutes) || v.holdMinutes < 5 || v.holdMinutes > 120)) fail('Le délai de paiement de l’acompte doit être compris entre 5 et 120 minutes');
+        if (v.payOnSite !== undefined && typeof v.payOnSite !== 'boolean') fail('Valeur invalide pour la réservation sans paiement');
+        if (v.defaultDepositPercent !== undefined && (!Number.isInteger(v.defaultDepositPercent) || v.defaultDepositPercent < 1 || v.defaultDepositPercent > 99)) fail('L’acompte proposé par défaut doit être compris entre 1 et 99 %');
+        if (v.minDepositCents !== undefined && (!Number.isInteger(v.minDepositCents) || v.minDepositCents < 50 || v.minDepositCents > 1_000_000)) fail('L’acompte minimum doit être d’au moins 0,50 €');
         if (v.reminders !== undefined && (!Array.isArray(v.reminders) || !v.reminders.every((n: unknown) => Number.isInteger(n) && (n as number) > 0 && (n as number) <= 10080))) fail('Rappels invalides (minutes avant le rendez-vous)');
         break;
       case 'tax':

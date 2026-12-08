@@ -32,6 +32,10 @@ export interface LegalCtx {
   /** Pourcentage d'acompte commun à toutes les prestations (null = variable ou aucun) */
   depositPercent: number | null;
   hasDeposit: boolean;
+  /** Réservation gratuite : la cliente peut payer sur place, verser l'acompte de son choix ou tout régler en ligne */
+  payOnSite?: boolean;
+  /** Acompte minimum accepté en ligne (centimes) */
+  minDepositCents?: number;
   requireAccount: boolean;
   guestCheckout: boolean;
   paymentTimeoutMinutes: number;
@@ -180,12 +184,12 @@ ${c.phone ? `<li>Phone: ${esc(c.phone)}</li>` : ''}
 <h2>Réserver</h2>
 <p>Choisissez votre prestation et un créneau disponible en ligne${c.requireAccount ? ' (un compte client est nécessaire)' : ''}. Les réservations se font au moins ${c.minNoticeHours} h à l’avance. Vous recevez une confirmation par e-mail, puis des rappels avant le rendez-vous.</p>
 <h2>Prix et acompte</h2>
-<p>${c.hasDeposit ? `La réservation est confirmée par ${deposit}${c.depositPercent === 100 ? '.' : ', déduit du prix final.'}` : 'Le prix est réglé lors de la prestation.'} Pour les prestations affichées « à partir de », le prix définitif dépend de la longueur, du volume et de la technique ; il vous est confirmé avant de commencer.</p>
+<p>${c.payOnSite ? `La réservation en ligne est <strong>gratuite</strong> : vous pouvez régler la prestation sur place. Si vous le souhaitez, vous pouvez aussi verser en ligne un acompte du montant de votre choix${c.minDepositCents ? ` (${eur(c.minDepositCents)} minimum)` : ''} ou payer la totalité ; ce montant est déduit du prix final.` : c.hasDeposit ? `La réservation est confirmée par ${deposit}${c.depositPercent === 100 ? '.' : ', déduit du prix final.'}` : 'Le prix est réglé lors de la prestation.'} Pour les prestations affichées « à partir de », le prix définitif dépend de la longueur, du volume et de la technique ; il vous est confirmé avant de commencer.</p>
 <h2>Annulation et report</h2>
 <ul>
 <li>Annulation ou report gratuit jusqu’à <strong>${c.cancelNoticeHours} h</strong> avant le rendez-vous, depuis votre compte ou en nous écrivant.</li>
-<li>${c.hasDeposit ? (c.depositRefundable ? `Dans ce délai, l’acompte vous est remboursé ou reporté sur le nouveau créneau.` : `L’acompte n’est pas remboursable ; il est reporté sur le nouveau créneau en cas de report.`) : 'Aucun frais n’est dû dans ce délai.'}</li>
-<li>Passé ce délai, ou en cas d’absence, ${c.hasDeposit ? 'l’acompte reste acquis' : 'nous pouvons facturer une partie de la prestation'} afin de couvrir le temps réservé.</li>
+<li>${c.payOnSite ? (c.depositRefundable ? `Dans ce délai, aucun frais n’est dû et la somme éventuellement versée en ligne vous est remboursée ou reportée sur le nouveau créneau.` : `Dans ce délai, aucun frais n’est dû ; la somme éventuellement versée en ligne n’est pas remboursable mais elle est reportée sur le nouveau créneau en cas de report.`) : c.hasDeposit ? (c.depositRefundable ? `Dans ce délai, l’acompte vous est remboursé ou reporté sur le nouveau créneau.` : `L’acompte n’est pas remboursable ; il est reporté sur le nouveau créneau en cas de report.`) : 'Aucun frais n’est dû dans ce délai.'}</li>
+<li>Passé ce délai, ou en cas d’absence, ${c.payOnSite ? 'l’acompte éventuellement versé reste acquis' : c.hasDeposit ? 'l’acompte reste acquis' : 'nous pouvons facturer une partie de la prestation'} afin de couvrir le temps réservé.</li>
 </ul>
 <h2>Le jour du rendez-vous</h2>
 <p>${place ? `Lieu : ${place}. ` : ''}Merci d’arriver à l’heure et de suivre les consignes indiquées sur la fiche de la prestation (cheveux propres, démêlés…). En cas de retard, la prestation peut être écourtée ou, si le retard est important, reportée (l’acompte reste alors acquis). Prévenez-nous de toute allergie ou sensibilité du cuir chevelu avant de commencer.</p>
@@ -199,12 +203,12 @@ ${c.phone ? `<li>Phone: ${esc(c.phone)}</li>` : ''}
 <h2>Booking</h2>
 <p>Choose your service and an available slot online${c.requireAccount ? ' (a customer account is required)' : ''}. Bookings must be made at least ${c.minNoticeHours} hours in advance. You receive an email confirmation, then reminders before your appointment.</p>
 <h2>Price and deposit</h2>
-<p>${c.hasDeposit ? `Your booking is confirmed with ${deposit}${c.depositPercent === 100 ? '.' : ', deducted from the final price.'}` : 'The price is paid at the appointment.'} For services shown as “from”, the final price depends on length, volume and technique; it is confirmed before we start.</p>
+<p>${c.payOnSite ? `Booking online is <strong>free</strong>: you can pay for the service on site. If you wish, you can also pay a deposit of your choice online${c.minDepositCents ? ` (minimum ${eur(c.minDepositCents)})` : ''} or the full amount; it is deducted from the final price.` : c.hasDeposit ? `Your booking is confirmed with ${deposit}${c.depositPercent === 100 ? '.' : ', deducted from the final price.'}` : 'The price is paid at the appointment.'} For services shown as “from”, the final price depends on length, volume and technique; it is confirmed before we start.</p>
 <h2>Cancellation and rescheduling</h2>
 <ul>
 <li>Free cancellation or rescheduling up to <strong>${c.cancelNoticeHours} hours</strong> before the appointment, from your account or by writing to us.</li>
-<li>${c.hasDeposit ? (c.depositRefundable ? 'Within this period, your deposit is refunded or carried over to the new slot.' : 'The deposit is non-refundable; it is carried over to the new slot if you reschedule.') : 'No charge applies within this period.'}</li>
-<li>After this period, or if you do not show up, ${c.hasDeposit ? 'the deposit is retained' : 'we may charge part of the service'} to cover the time reserved.</li>
+<li>${c.payOnSite ? (c.depositRefundable ? 'Within this period, no charge applies and any amount paid online is refunded or carried over to the new slot.' : 'Within this period, no charge applies; any amount paid online is non-refundable but carried over to the new slot if you reschedule.') : c.hasDeposit ? (c.depositRefundable ? 'Within this period, your deposit is refunded or carried over to the new slot.' : 'The deposit is non-refundable; it is carried over to the new slot if you reschedule.') : 'No charge applies within this period.'}</li>
+<li>After this period, or if you do not show up, ${c.payOnSite ? 'any deposit paid is retained' : c.hasDeposit ? 'the deposit is retained' : 'we may charge part of the service'} to cover the time reserved.</li>
 </ul>
 <h2>On the day</h2>
 <p>${place ? `Location: ${place}. ` : ''}Please arrive on time and follow the instructions on the service page (clean, detangled hair…). If you are late, the service may be shortened or, if the delay is significant, rescheduled (the deposit is then retained). Please tell us about any allergy or scalp sensitivity before we start.</p>

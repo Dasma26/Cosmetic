@@ -64,6 +64,8 @@ async function main() {
     depositRefundable: booking.depositRefundableOnCancel ?? true,
     depositPercent: percents.length === 1 && percents[0] > 0 ? percents[0] : null,
     hasDeposit: withDeposit.length > 0,
+    payOnSite: booking.payOnSite ?? true,
+    minDepositCents: booking.minDepositCents ?? 500,
     requireAccount: booking.requireAccount ?? true,
     guestCheckout: !!checkout.guestCheckout,
     paymentTimeoutMinutes: checkout.orderPaymentTimeoutMinutes ?? 30,

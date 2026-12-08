@@ -261,6 +261,22 @@ export function BookingSection({ base }: { base: Obj | undefined }) {
           <Switch checked={!!d.requireAccount} onChange={(v) => s.set({ requireAccount: v })} label={t('Compte obligatoire pour réserver', 'Account required to book')} />
           <Switch checked={!!d.depositRefundableOnCancel} onChange={(v) => s.set({ depositRefundableOnCancel: v })} label={t('Acompte remboursé si annulation dans les délais', 'Refund deposit on timely cancellation')} />
         </div>
+        {/* Paiement à la réservation : gratuit, acompte au choix de la cliente, ou totalité */}
+        <div className="card-soft space-y-3 p-4">
+          <div>
+            <p className="font-semibold">{t('Paiement à la réservation', 'Payment when booking')}</p>
+            <p className="text-xs text-muted">{t('La cliente choisit : payer sur place, verser un acompte du montant de son choix, ou tout régler en ligne.', 'The customer chooses: pay on site, pay a deposit of her choice, or pay everything online.')}</p>
+          </div>
+          <Switch checked={d.payOnSite !== false} onChange={(v) => s.set({ payOnSite: v })} label={t('Réservation gratuite (paiement sur place possible)', 'Free booking (pay on site allowed)')} description={t('Désactivé : un acompte minimum est exigé pour réserver.', 'Off: a minimum deposit is required to book.')} />
+          <div className="grid gap-4 sm:grid-cols-2">
+            <Field label={t('Acompte proposé par défaut (%)', 'Default suggested deposit (%)')} hint={t('Pré-rempli pour la cliente, modifiable. Une prestation peut avoir son propre acompte.', 'Pre-filled for the customer, editable. A service can set its own.')}>
+              <Input type="number" min={1} max={99} value={d.defaultDepositPercent ?? 30} onChange={(e) => s.set({ defaultDepositPercent: Math.min(99, Math.max(1, Math.round(Number(e.target.value) || 1))) })} />
+            </Field>
+            <Field label={t('Acompte minimum en ligne', 'Minimum online deposit')} hint={t('0,50 € au moins (limite du paiement par carte).', 'At least €0.50 (card payment limit).')}>
+              <MoneyInput cents={d.minDepositCents ?? 500} onChange={(c) => s.set({ minDepositCents: Math.max(50, c ?? 50) })} />
+            </Field>
+          </div>
+        </div>
         <Grid>
           <Field label={t('Préavis minimum (heures)', 'Minimum notice (hours)')}><Input type="number" min={0} value={d.minNoticeHours ?? 24} onChange={(e) => s.set({ minNoticeHours: Number(e.target.value) })} /></Field>
           <Field label={t('Réservable jusqu’à (jours)', 'Bookable up to (days)')}><Input type="number" min={1} max={365} value={d.maxHorizonDays ?? 60} onChange={(e) => s.set({ maxHorizonDays: Number(e.target.value) })} /></Field>

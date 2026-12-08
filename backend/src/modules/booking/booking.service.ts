@@ -58,8 +58,8 @@ export class BookingService {
     const endAt = new Date(startAt.getTime() + dims.durationMinutes * 60_000);
     const blockedUntil = new Date(endAt.getTime() + dims.bufferMinutes * 60_000);
     const locale = dto.locale && tenant.locales.includes(dto.locale) ? dto.locale : profile.locale;
-    // Paiement : réservation gratuite (0), acompte, ou paiement intégral (prestation à 100 % ou choix de la cliente)
-    const dueCents = quote.depositCents > 0 && dto.payInFull ? quote.priceCents : quote.depositCents;
+    // Paiement choisi par la cliente : rien en ligne (sur place), acompte du montant de son choix, ou totalité
+    const dueCents = this.amountDueNow(quote, dto, tenant.currency);
     const needsDeposit = dueCents > 0;
     if (needsDeposit && !this.stripe.enabled && !this.stripe.simulationAllowed) {
       throw new ServiceUnavailableException('Le paiement en ligne n’est pas encore activé sur ce site. Merci de réessayer plus tard.');
@@ -127,6 +127,31 @@ export class BookingService {
       await this.prisma.appointment.update({ where: { id: appointment.id }, data: { status: 'CANCELLED', cancelledAt: new Date(), cancelReason: 'Erreur de paiement', holdExpiresAt: null } });
       throw e;
     }
+  }
+
+  /**
+   * Montant à régler en ligne à la réservation, selon le choix de la cliente (vérifié côté serveur) :
+   * - ON_SITE : 0 €, seulement si la boutique autorise la réservation sans paiement ;
+   * - DEPOSIT : le montant saisi (par défaut l'acompte proposé), entre l'acompte minimum et le prix ;
+   * - FULL    : la totalité.
+   */
+  private amountDueNow(
+    quote: { priceCents: number; depositCents: number; minDepositCents: number; payOnSite: boolean },
+    dto: Pick<CreateAppointmentDto, 'paymentChoice' | 'depositAmountCents' | 'payInFull'>,
+    currency: string,
+  ) {
+    if (quote.priceCents <= 0) return 0;
+    const money = (c: number) => new Intl.NumberFormat('fr-FR', { style: 'currency', currency: currency || 'EUR' }).format(c / 100);
+    // Ancienne application : pas de choix explicite → totalité si demandée, sinon sur place quand c'est permis, sinon l'acompte proposé
+    const choice = dto.paymentChoice ?? (dto.payInFull ? 'FULL' : quote.payOnSite ? 'ON_SITE' : 'DEPOSIT');
+    if (choice === 'FULL') return quote.priceCents;
+    if (choice === 'ON_SITE') {
+      if (!quote.payOnSite) throw new BadRequestException('Un acompte est demandé pour réserver : choisissez « Verser un acompte » ou « Payer la totalité ».');
+      return 0;
+    }
+    const amount = dto.depositAmountCents ?? quote.depositCents;
+    if (amount < quote.minDepositCents) throw new BadRequestException(`L’acompte minimum est de ${money(quote.minDepositCents)}.`);
+    return Math.min(amount, quote.priceCents);
   }
 
   /** Mode développement sans Stripe */
