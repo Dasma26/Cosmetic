@@ -16,7 +16,7 @@ export function parseVideo(raw: unknown): VideoSource | null {
   if (yt) return { kind: 'youtube', id: yt[1], embedUrl: `https://www.youtube-nocookie.com/embed/${yt[1]}?autoplay=1&rel=0&playsinline=1&modestbranding=1`, thumb: `https://i.ytimg.com/vi/${yt[1]}/hqdefault.jpg` };
   const vm = VIMEO.exec(url);
   if (vm) return { kind: 'vimeo', id: vm[1], embedUrl: `https://player.vimeo.com/video/${vm[1]}?autoplay=1&dnt=1`, thumb: null };
-  // Fichier direct : uniquement en https (ou chemin relatif de l'API)
-  if (FILE.test(url) && (/^https:\/\//i.test(url) || url.startsWith('/'))) return { kind: 'file', src: url, thumb: null };
+  // Fichier direct : uniquement en https, chemin relatif de l'API, ou http://localhost (stockage local en développement)
+  if (FILE.test(url) && (/^https:\/\//i.test(url) || url.startsWith('/') || /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?\//i.test(url))) return { kind: 'file', src: url, thumb: null };
   return null;
 }

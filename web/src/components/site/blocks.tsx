@@ -10,7 +10,8 @@ import type { FaqItem, GalleryEntry, PageBlock, PublicService } from '@/lib/shop
 import type { ProductCard } from '@/lib/types';
 import { NewsletterForm } from './newsletter-form';
 import { ProductCardView, Stars } from './product-card';
-import { VideosBlock } from './video-block';
+import { VideoCover, VideosBlock } from './video-block';
+import { parseVideo } from '@/lib/video';
 import { Picture } from './picture';
 import { ContactForm, FaqAccordion, GalleryGrid, IconByName, Reveal, SafeHtml, SectionTitle, ServiceCard } from './parts';
 
@@ -65,52 +66,67 @@ function Showcase({ products }: { products: ProductCard[] }) {
   );
 }
 
-function Hero({ d, products }: { d: Data; products: ProductCard[] }) {
+/** Bouton « Prendre rendez-vous » avec flèche de direction animée (mène à la page des tresses) */
+function BookingArrow({ className }: { className?: string }) {
   const { t } = useI18n();
+  return (
+    <Link href="/rendez-vous" className={cx('group inline-flex h-12 items-center justify-between gap-3 rounded-full border border-line bg-canvas pl-5 pr-1.5 text-[0.92rem] font-medium text-ink shadow-sm transition hover:border-primary/60 hover:shadow-md', className)}>
+      <span className="flex items-center gap-2.5">
+        <CalendarHeart className="h-[1.1rem] w-[1.1rem] text-primary" />
+        {t('Prendre rendez-vous', 'Book an appointment')}
+      </span>
+      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary text-on-primary transition group-hover:bg-primary-hover">
+        <motion.span animate={{ x: [0, 3, 0] }} transition={{ duration: 1.6, repeat: Infinity, ease: 'easeInOut' }} className="grid place-items-center">
+          <ArrowRight className="h-4 w-4" />
+        </motion.span>
+      </span>
+    </Link>
+  );
+}
+
+/**
+ * Partie 1 de l'accueil, comme la maquette :
+ *  - mobile : titre + accroche, photo/vidéo, puis « Découvrir nos produits » et « Prendre rendez-vous → » ;
+ *  - ordinateur : textes et boutons à gauche, photo/vidéo à droite.
+ * Sans photo ni vidéo, les produits mis en avant sont présentés à la place.
+ */
+function Hero({ d, products }: { d: Data; products: ProductCard[] }) {
   const site = useSite();
   const booking = site?.tenant.modules.booking !== false;
-  const hasPhoto = !!d.imageUrl;
-  const hasVisual = hasPhoto || products.some((p) => p.image);
-  const btn = '!px-4 !py-2.5 text-[0.78rem] uppercase tracking-wide sm:!px-6 sm:!py-3 sm:text-sm';
+  const hasMedia = !!d.imageUrl || !!parseVideo(d.videoUrl);
+  const hasVisual = hasMedia || products.some((p) => p.image);
   return (
     <section className="relative overflow-hidden bg-gradient-to-br from-soft via-surface to-canvas">
       <motion.div className="pointer-events-none absolute -right-24 -top-16 hidden h-80 w-80 rounded-full bg-primary/15 blur-3xl sm:block" animate={{ x: [0, -24, 0], y: [0, 16, 0] }} transition={{ duration: 14, repeat: Infinity }} />
-      <div className={cx('relative mx-auto grid max-w-7xl items-center gap-3 px-4 py-4 sm:gap-6 sm:px-6 sm:py-8 lg:py-12', hasVisual && 'lg:grid-cols-[1.05fr_1fr] lg:gap-10')}>
-        <div className={cx(!hasVisual && 'mx-auto max-w-3xl text-center')}>
-          <motion.h1 initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }} className="font-heading text-[1.9rem] font-semibold leading-[1.08] sm:text-5xl lg:text-6xl">
+      <div className={cx('relative mx-auto grid max-w-7xl items-center gap-4 px-4 py-5 sm:gap-6 sm:px-6 sm:py-8 lg:py-12', hasVisual && 'lg:grid-cols-[1fr_1.1fr] lg:grid-rows-[auto_auto] lg:gap-x-12 lg:gap-y-7')}>
+        <div className={cx(hasVisual ? 'lg:self-end' : 'mx-auto max-w-3xl text-center')}>
+          <motion.h1 initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.5 }} className="font-heading text-[2rem] font-semibold leading-[1.08] sm:text-5xl lg:text-6xl">
             {str(d.title)}
           </motion.h1>
           {d.tagline && (
-            <motion.p initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.08 }} className="mt-1 font-heading text-[1.05rem] italic leading-snug text-primary sm:mt-3 sm:text-2xl lg:text-3xl">
+            <motion.p initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.08 }} className="mt-1.5 font-heading text-[1.1rem] italic leading-snug text-primary sm:mt-3 sm:text-2xl lg:text-3xl">
               {str(d.tagline)}
             </motion.p>
           )}
-          <span aria-hidden className={cx('my-2.5 block h-0.5 w-12 rounded-full bg-primary sm:my-4 sm:w-20', !hasVisual && 'mx-auto')} />
           {d.text && (
-            <motion.p initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.16 }} className={cx('max-w-md text-[0.85rem] leading-snug text-muted sm:text-base lg:text-lg', !hasVisual && 'mx-auto')}>
+            <motion.p initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.16 }} className={cx('mt-4 hidden max-w-md text-base leading-relaxed text-muted sm:block lg:text-lg', !hasVisual && 'mx-auto')}>
               {str(d.text)}
             </motion.p>
           )}
-          <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.24 }} className={cx('mt-3 flex flex-wrap gap-2 sm:mt-6 sm:gap-3', !hasVisual && 'justify-center')}>
-            <CtaLink cta={d.cta} className={btn} />
-            {booking && (
-              <Link href="/rendez-vous" className={cx('btn btn-outline', btn)}>
-                <CalendarHeart className="h-4 w-4" />
-                {t('Rendez-vous', 'Book')}
-              </Link>
+        </div>
+        {hasVisual && (
+          <motion.div initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: 0.12, duration: 0.6 }} className="w-full lg:col-start-2 lg:row-span-2 lg:row-start-1">
+            {hasMedia ? (
+              <VideoCover imageUrl={str(d.imageUrl) || null} videoUrl={str(d.videoUrl) || null} format={str(d.videoFormat)} label={str(d.title)} big className="aspect-[4/3] rounded-[1.75rem] shadow-xl ring-1 ring-line/60 sm:aspect-[16/11] lg:rounded-[2.25rem]" />
+            ) : (
+              <Showcase products={products} />
             )}
           </motion.div>
-        </div>
-        {hasPhoto ? (
-          <motion.div initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} transition={{ delay: 0.12, duration: 0.6 }} className="relative mx-auto w-full max-w-[18rem] sm:max-w-md lg:max-w-none">
-            <div className="aspect-[5/4] overflow-hidden rounded-[2rem] bg-soft shadow-xl lg:aspect-[6/5] lg:rounded-l-[9rem] lg:rounded-r-[2rem]">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={str(d.imageUrl)} alt={str(d.title)} className="h-full w-full object-cover" />
-            </div>
-          </motion.div>
-        ) : (
-          <Showcase products={products} />
         )}
+        <motion.div initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.24 }} className={cx('flex flex-col gap-2.5 sm:flex-row sm:flex-wrap sm:gap-3', hasVisual ? 'lg:self-start' : 'sm:justify-center')}>
+          <CtaLink cta={d.cta} className="h-12 w-full !px-6 text-[0.92rem] sm:w-auto" />
+          {booking && <BookingArrow className="w-full sm:w-auto" />}
+        </motion.div>
       </div>
     </section>
   );
@@ -139,59 +155,50 @@ function Benefits({ d }: { d: Data }) {
   );
 }
 
+/** Partie 2 : « Notre sélection de soins » — une seule rangée qui défile au doigt sur mobile, 6 colonnes sur ordinateur */
 function Collection({ d }: { d: Data }) {
   const { t } = useI18n();
-  const site = useSite();
-  const booking = site?.tenant.modules.booking !== false;
   const products: ProductCard[] = d.products ?? [];
   if (!products.length) return null;
-  const cta = '!px-4 !py-2.5 text-sm';
   return (
-    <Wrap className="!py-4 sm:!py-8">
-      <SectionTitle title={str(d.title) || t('Notre collection', 'Our collection')} />
-      {/* Mobile : 2 rangées × 2 colonnes = 4 produits visibles, la 3e colonne dépasse pour inviter à faire défiler. Écran large : grille. */}
-      <div className="-mx-4 grid snap-x snap-mandatory auto-cols-[calc((100%-0.75rem)/2.25)] grid-flow-col grid-rows-2 gap-3 overflow-x-auto px-4 pb-3 scrollbar-none sm:mx-0 sm:auto-cols-auto sm:grid-flow-row sm:grid-rows-none sm:grid-cols-3 sm:gap-4 sm:overflow-visible sm:px-0 lg:grid-cols-6">
+    <Wrap className="!py-5 sm:!py-10">
+      <SectionTitle title={str(d.title) || t('Notre sélection de soins', 'Our selection of treatments')} />
+      <div className="-mx-4 grid snap-x snap-mandatory auto-cols-[calc((100%-1.5rem)/2.35)] grid-flow-col gap-3 overflow-x-auto px-4 pb-3 scrollbar-none sm:mx-0 sm:auto-cols-auto sm:grid-flow-row sm:grid-cols-3 sm:gap-4 sm:overflow-visible sm:px-0 lg:grid-cols-6">
         {products.map((p, i) => (
           <div key={p.id} className="snap-start [&>article]:h-full">
             <ProductCardView product={p} index={i} instant compact />
           </div>
         ))}
       </div>
-      {/* Le rendez-vous juste après les produits */}
-      <div className="mt-1 flex flex-wrap justify-center gap-2 sm:mt-6 sm:gap-3">
-        {booking && (
-          <Link href="/rendez-vous" className={cx('btn btn-primary', cta)}>
-            <CalendarHeart className="h-4 w-4" />
-            {t('Prendre rendez-vous', 'Book an appointment')}
-          </Link>
-        )}
-        <Link href="/boutique" className={cx('btn btn-outline', cta)}>
+      <div className="mt-1 text-center sm:mt-5">
+        <Link href="/boutique" className="group inline-flex h-11 items-center gap-2 px-3 text-sm font-medium text-primary transition hover:text-primary-hover">
           {t('Toute la boutique', 'Whole shop')}
-          <ArrowRight className="h-4 w-4" />
+          <ArrowRight className="h-4 w-4 transition group-hover:translate-x-1" />
         </Link>
       </div>
     </Wrap>
   );
 }
 
+/** Partie 3 : « Votre rituel capillaire » — texte et bouton à gauche, photo/vidéo à droite (empilés sur mobile) */
 function Ritual({ d }: { d: Data }) {
   const highlights: Data[] = d.highlights ?? [];
+  const hasMedia = !!d.imageUrl || !!parseVideo(d.videoUrl);
   return (
     <section className="bg-surface">
-      <Wrap className={cx('grid items-center gap-4 !py-5 sm:gap-8 sm:!py-8', d.imageUrl && 'lg:grid-cols-2')}>
-        {d.imageUrl && (
-          <Reveal instant className="lg:order-2">
-            <div className="mx-auto aspect-[16/7] max-w-xl overflow-hidden rounded-2xl bg-soft shadow-md sm:aspect-[16/8] lg:aspect-[4/3] lg:max-w-none lg:rounded-l-[8rem] lg:rounded-r-2xl">
-              {/* eslint-disable-next-line @next/next/no-img-element */}
-              <img src={str(d.imageUrl)} alt="" className="h-full w-full object-cover" loading="lazy" />
-            </div>
+      <Wrap className={cx('grid items-center gap-4 !py-6 sm:gap-6 sm:!py-12', hasMedia && 'lg:grid-cols-2 lg:grid-rows-[auto_auto] lg:gap-x-14 lg:gap-y-6')}>
+        <Reveal instant className={cx(hasMedia ? 'lg:self-end' : 'mx-auto max-w-3xl text-center')}>
+          <h2 className="font-heading text-[1.6rem] font-medium italic leading-tight sm:text-4xl lg:text-[2.6rem]">{str(d.title)}</h2>
+          {d.text && <p className={cx('mt-2 max-w-md text-[0.92rem] leading-relaxed text-muted sm:mt-4 sm:text-base', !hasMedia && 'mx-auto')}>{str(d.text)}</p>}
+        </Reveal>
+        {hasMedia && (
+          <Reveal instant className="lg:col-start-2 lg:row-span-2 lg:row-start-1">
+            <VideoCover imageUrl={str(d.imageUrl) || null} videoUrl={str(d.videoUrl) || null} format={str(d.videoFormat) || 'horizontal'} label={str(d.title)} className="aspect-[16/9] rounded-2xl border-4 border-canvas shadow-lg lg:rounded-[2rem]" />
           </Reveal>
         )}
-        <Reveal instant className={cx(!d.imageUrl && 'mx-auto max-w-3xl text-center')}>
-          <h2 className="font-heading text-[1.25rem] font-semibold leading-tight sm:text-3xl">{str(d.title)}</h2>
-          <p className="mt-1.5 text-[0.85rem] leading-snug text-muted sm:mt-3 sm:text-base">{str(d.text)}</p>
+        <Reveal instant className={cx(hasMedia ? 'lg:self-start' : 'text-center')}>
           {highlights.length > 0 && (
-            <ul className="mt-3 grid grid-cols-3 divide-x divide-line sm:mt-5">
+            <ul className="mb-4 grid grid-cols-3 divide-x divide-line sm:mb-6">
               {highlights.map((h, i) => (
                 <li key={i} className="flex flex-col items-center gap-1 px-1.5 text-center sm:flex-row sm:gap-2 sm:px-4 sm:text-left">
                   <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full border border-primary/40 text-primary sm:h-10 sm:w-10">
@@ -202,9 +209,7 @@ function Ritual({ d }: { d: Data }) {
               ))}
             </ul>
           )}
-          <div className={cx('mt-3 sm:mt-5', !d.imageUrl && 'text-center')}>
-            <CtaLink cta={d.cta} variant="outline" className="!px-4 !py-2 text-sm" />
-          </div>
+          <CtaLink cta={d.cta} className="h-12 !px-6 text-[0.92rem]" />
         </Reveal>
       </Wrap>
     </section>
@@ -249,21 +254,23 @@ function NewsletterBlock({ d }: { d: Data }) {
   );
 }
 
+/** Bandeau de confiance en bas de l'accueil : fond couleur de la marque, pictogrammes clairs */
 function Reassurance({ d }: { d: Data }) {
   const items: Data[] = d.items ?? [];
+  if (!items.length) return null;
   return (
-    <Wrap className="!py-3 sm:!py-6">
-      <div className="grid grid-cols-2 gap-x-3 gap-y-2 sm:grid-cols-4 sm:gap-y-0 sm:divide-x sm:divide-line">
+    <section className="bg-primary text-on-primary">
+      <div className="mx-auto grid max-w-7xl grid-cols-2 gap-x-3 gap-y-3 px-4 py-4 sm:grid-cols-4 sm:gap-y-0 sm:divide-x sm:divide-on-primary/25 sm:px-6 sm:py-6">
         {items.map((it, i) => (
-          <Reveal key={i} instant className="flex items-center gap-2 sm:justify-center sm:px-3">
-            <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-soft text-primary sm:h-11 sm:w-11">
+          <Reveal key={i} instant className="flex items-center gap-2.5 sm:justify-center sm:px-3">
+            <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-on-primary/40 sm:h-11 sm:w-11">
               <IconByName name={it.icon} className="h-4 w-4 sm:h-5 sm:w-5" />
             </span>
-            <span className="text-[0.75rem] font-medium leading-tight sm:text-sm">{str(it.label)}</span>
+            <span className="text-[0.78rem] font-medium leading-tight sm:text-sm">{str(it.label)}</span>
           </Reveal>
         ))}
       </div>
-    </Wrap>
+    </section>
   );
 }
 
@@ -378,18 +385,20 @@ function ContactBlock({ d }: { d: Data }) {
 }
 
 /**
- * Ordre d'affichage de l'accueil (indépendant de l'ordre d'enregistrement) :
- *  - mobile : héro, produits + rendez-vous, bandeau Hydrater/Nourrir/Sublimer, prestations, rituel, newsletter, réassurance
- *  - ordinateur : comme la maquette (héro, bandeau, produits, prestations, rituel, newsletter, réassurance)
+ * Ordre d'affichage de l'accueil (indépendant de l'ordre d'enregistrement), identique sur mobile et ordinateur :
+ *  1. bandeau (photo + vidéo, boutons produits / rendez-vous) puis Hydrater / Nourrir / Sublimer
+ *  2. notre sélection de soins
+ *  3. votre rituel capillaire
+ * Les autres blocs éventuellement affichés (prestations, newsletter, vidéos…) viennent ensuite, la réassurance ferme la page.
  */
 const HOME_ORDER: Record<string, string> = {
   hero: 'order-[10]',
-  collection: 'order-[20] lg:order-[30]',
-  benefits: 'order-[40] lg:order-[20]',
-  services: 'order-[50] lg:order-[40]',
-  ritual: 'order-[60] lg:order-[50]',
-  newsletter: 'order-[70] lg:order-[60]',
-  reassurance: 'order-[80] lg:order-[70]',
+  benefits: 'order-[20]',
+  collection: 'order-[30]',
+  ritual: 'order-[40]',
+  services: 'order-[50]',
+  newsletter: 'order-[60]',
+  reassurance: 'order-[99]',
 };
 
 /** Affiche une liste de blocs de page, dans l'ordre défini dans l'administration. */

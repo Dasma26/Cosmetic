@@ -1,8 +1,8 @@
 'use client';
 
-import { useState } from 'react';
+import { useRef, useState } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ArrowDown, ArrowUp, ChevronDown, Eye, EyeOff, ImagePlus, Plus, Trash2, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronDown, Eye, EyeOff, Film, ImagePlus, Link2, Plus, Trash2, Upload, X } from 'lucide-react';
 import { cx } from '@/lib/format';
 import { useI18n } from '@/lib/i18n';
 import type { Localized } from '@/lib/types';
@@ -10,6 +10,10 @@ import { Button } from '@/components/ui/button';
 import { Field, Input, Select } from '@/components/ui/form';
 import { LocalizedInput } from '@/components/ui/localized-input';
 import { MediaPicker } from '@/components/ui/media-picker';
+import { useToast } from '@/components/ui/toast';
+import { errorMessage } from '@/lib/api';
+import { parseVideo } from '@/lib/video';
+import { uploadVideo, VIDEO_ACCEPT, VIDEO_MAX_BYTES } from '@/lib/video-upload';
 import { moveItem, updateAt } from './bits';
 
 export type BlockType = 'hero' | 'benefits' | 'collection' | 'ritual' | 'services' | 'newsletter' | 'reassurance' | 'richText' | 'image' | 'gallery' | 'faq' | 'testimonials' | 'videos' | 'cta' | 'contact';
@@ -28,6 +32,7 @@ type Fld =
   | { key: string; kind: 'select'; label: string; options: { value: string; label: string }[] }
   | { key: string; kind: 'cta'; label: string }
   | { key: string; kind: 'image'; label: string }
+  | { key: string; kind: 'video'; label: string; hint?: string }
   | { key: string; kind: 'list'; label: string; itemLabel: string; fields: Fld[] };
 
 const ICONS = ['drop', 'leaf', 'sparkles', 'diamond', 'heart', 'shield', 'truck', 'headset', 'star', 'gift', 'flower', 'sun'];
@@ -35,11 +40,19 @@ type T = (fr: string, en: string) => string;
 
 export const blockMeta = (t: T): Record<BlockType, { label: string; hint: string; fields: Fld[] }> => {
   const iconField = (): Fld => ({ key: 'icon', kind: 'select', label: t('Icône', 'Icon'), options: ICONS.map((i) => ({ value: i, label: i })) });
+  const videoField = (): Fld => ({ key: 'videoUrl', kind: 'video', label: t('Vidéo (bouton ▶ sur la photo)', 'Video (▶ button on the photo)'), hint: t('Téléversez une vidéo (MP4 conseillé) ou collez un lien YouTube / Vimeo.', 'Upload a video (MP4 recommended) or paste a YouTube / Vimeo link.') });
+  const videoFormatField = (first: 'vertical' | 'horizontal' = 'vertical'): Fld => {
+    const options = [
+      { value: 'vertical', label: t('Vidéo verticale (filmée au téléphone, Reels)', 'Vertical video (phone, Reels)') },
+      { value: 'horizontal', label: t('Vidéo horizontale (16:9)', 'Horizontal video (16:9)') },
+    ];
+    return { key: 'videoFormat', kind: 'select', label: t('Format de la vidéo', 'Video format'), options: first === 'vertical' ? options : [...options].reverse() };
+  };
   return {
-    hero: { label: t("Bandeau d'accueil", 'Hero'), hint: t('Grand titre, texte et bouton', 'Big title, text and button'), fields: [{ key: 'title', kind: 'localized', label: t('Titre', 'Title') }, { key: 'tagline', kind: 'localized', label: t('Accroche', 'Tagline') }, { key: 'text', kind: 'localized', label: t('Texte', 'Text'), multi: true }, { key: 'cta', kind: 'cta', label: t('Bouton', 'Button') }, { key: 'imageUrl', kind: 'image', label: t('Image', 'Image') }] },
+    hero: { label: t("Bandeau d'accueil", 'Hero'), hint: t('Titre, photo + vidéo, boutons produits et rendez-vous', 'Title, photo + video, shop and booking buttons'), fields: [{ key: 'title', kind: 'localized', label: t('Titre', 'Title') }, { key: 'tagline', kind: 'localized', label: t('Accroche', 'Tagline') }, { key: 'text', kind: 'localized', label: t('Texte (affiché sur tablette et ordinateur)', 'Text (tablet and desktop)'), multi: true }, { key: 'cta', kind: 'cta', label: t('Bouton', 'Button') }, { key: 'imageUrl', kind: 'image', label: t('Photo (couverture de la vidéo)', 'Photo (video cover)') }, videoField(), videoFormatField()] },
     benefits: { label: t('Bienfaits', 'Benefits'), hint: t('Bandeau compact : pastille icône, titre et phrase', 'Compact strip: icon badge, title and sentence'), fields: [{ key: 'items', kind: 'list', label: t('Éléments', 'Items'), itemLabel: t('Élément', 'Item'), fields: [iconField(), { key: 'title', kind: 'localized', label: t('Titre', 'Title') }, { key: 'text', kind: 'localized', label: t('Texte', 'Text'), multi: true }] }] },
     collection: { label: t('Collection de produits', 'Product collection'), hint: t('Produits mis en avant', 'Featured products'), fields: [{ key: 'title', kind: 'localized', label: t('Titre', 'Title') }, { key: 'source', kind: 'select', label: t('Source', 'Source'), options: [{ value: 'featured', label: t('Mis en avant', 'Featured') }, { value: 'newest', label: t('Nouveautés', 'Newest') }, { value: 'bestsellers', label: t('Meilleures ventes', 'Best sellers') }] }, { key: 'limit', kind: 'number', label: t('Nombre', 'Count'), min: 2, max: 12 }] },
-    ritual: { label: t('Rituel', 'Ritual'), hint: t('Texte, image et points forts', 'Text, image and highlights'), fields: [{ key: 'title', kind: 'localized', label: t('Titre', 'Title') }, { key: 'text', kind: 'localized', label: t('Texte', 'Text'), multi: true }, { key: 'cta', kind: 'cta', label: t('Bouton', 'Button') }, { key: 'highlights', kind: 'list', label: t('Points forts', 'Highlights'), itemLabel: t('Point', 'Item'), fields: [iconField(), { key: 'label', kind: 'localized', label: t('Libellé', 'Label') }] }, { key: 'imageUrl', kind: 'image', label: t('Image', 'Image') }] },
+    ritual: { label: t('Rituel', 'Ritual'), hint: t('Texte, photo + vidéo et bouton', 'Text, photo + video and button'), fields: [{ key: 'title', kind: 'localized', label: t('Titre', 'Title') }, { key: 'text', kind: 'localized', label: t('Texte', 'Text'), multi: true }, { key: 'cta', kind: 'cta', label: t('Bouton', 'Button') }, { key: 'highlights', kind: 'list', label: t('Points forts', 'Highlights'), itemLabel: t('Point', 'Item'), fields: [iconField(), { key: 'label', kind: 'localized', label: t('Libellé', 'Label') }] }, { key: 'imageUrl', kind: 'image', label: t('Photo (couverture de la vidéo)', 'Photo (video cover)') }, videoField(), videoFormatField('horizontal')] },
     services: { label: t('Prestations', 'Services'), hint: t('Présentation des rendez-vous', 'Appointments teaser'), fields: [{ key: 'title', kind: 'localized', label: t('Titre', 'Title') }, { key: 'cta', kind: 'cta', label: t('Bouton', 'Button') }] },
     newsletter: { label: 'Newsletter', hint: t("Formulaire d'inscription", 'Signup form'), fields: [{ key: 'title', kind: 'localized', label: t('Titre', 'Title') }, { key: 'text', kind: 'localized', label: t('Texte', 'Text'), multi: true }] },
     reassurance: { label: t('Réassurance', 'Reassurance'), hint: t('Pastilles de confiance', 'Trust badges'), fields: [{ key: 'items', kind: 'list', label: t('Pastilles', 'Badges'), itemLabel: t('Pastille', 'Badge'), fields: [iconField(), { key: 'label', kind: 'localized', label: t('Libellé', 'Label') }] }] },
@@ -57,6 +70,77 @@ export const blockMeta = (t: T): Record<BlockType, { label: string; hint: string
 const BLOCK_ORDER: BlockType[] = ['hero', 'benefits', 'collection', 'ritual', 'services', 'gallery', 'testimonials', 'videos', 'faq', 'richText', 'image', 'cta', 'reassurance', 'newsletter', 'contact'];
 const uid = () => `b${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 export const newBlock = (type: BlockType): Block => ({ id: uid(), type, visible: true, data: type === 'collection' ? { source: 'featured', limit: 6 } : type === 'gallery' ? { limit: 8 } : {} });
+
+/** Vidéo d'un bloc : envoi depuis le téléphone ou l'ordinateur (barre de progression) ou lien YouTube / Vimeo */
+function VideoField({ label, hint, value, onChange }: { label: string; hint?: string; value: string; onChange: (v: string | null) => void }) {
+  const { t } = useI18n();
+  const toast = useToast();
+  const input = useRef<HTMLInputElement>(null);
+  const [progress, setProgress] = useState<number | null>(null);
+  const [link, setLink] = useState(false);
+  const video = parseVideo(value);
+  const busy = progress !== null;
+
+  const pick = async (file: File | undefined) => {
+    if (!file) return;
+    setProgress(0);
+    try {
+      const res = await uploadVideo(file, setProgress);
+      onChange(res.url);
+      toast.success(t('Vidéo envoyée. Pensez à enregistrer la page.', 'Video uploaded. Remember to save the page.'));
+    } catch (e) {
+      toast.error(errorMessage(e, t("L'envoi de la vidéo a échoué", 'Video upload failed')));
+    } finally {
+      setProgress(null);
+      if (input.current) input.current.value = '';
+    }
+  };
+
+  return (
+    <div>
+      <span className="label">{label}</span>
+      <div className="flex flex-wrap items-center gap-3">
+        <span className="relative grid h-20 w-20 shrink-0 place-items-center overflow-hidden rounded-2xl bg-soft text-muted">
+          {video?.kind === 'file' ? (
+            <video src={`${video.src}#t=0.5`} muted playsInline preload="metadata" className="h-full w-full object-cover" />
+          ) : video?.thumb ? (
+            // eslint-disable-next-line @next/next/no-img-element
+            <img src={video.thumb} alt="" className="h-full w-full object-cover" />
+          ) : (
+            <Film className="h-6 w-6" />
+          )}
+          {busy && (
+            <span className="absolute inset-0 grid place-items-center bg-black/55 text-xs font-semibold text-white">{progress} %</span>
+          )}
+        </span>
+        <div className="flex flex-wrap gap-2">
+          <Button variant="outline" size="sm" icon={Upload} loading={busy} onClick={() => input.current?.click()}>
+            {busy ? t('Envoi…', 'Uploading…') : value ? t('Remplacer', 'Replace') : t('Téléverser', 'Upload')}
+          </Button>
+          <Button variant="ghost" size="sm" icon={Link2} disabled={busy} onClick={() => setLink((l) => !l)}>{t('Lien', 'Link')}</Button>
+          {!!value && !busy && <Button variant="ghost" size="sm" onClick={() => onChange(null)}>{t('Retirer', 'Remove')}</Button>}
+        </div>
+        <input ref={input} type="file" accept={VIDEO_ACCEPT} className="hidden" onChange={(e) => pick(e.target.files?.[0])} />
+      </div>
+      {busy && (
+        <div className="mt-3 h-1.5 overflow-hidden rounded-full bg-soft" role="progressbar" aria-valuenow={progress ?? 0} aria-valuemin={0} aria-valuemax={100}>
+          <motion.div className="h-full rounded-full bg-primary" animate={{ width: `${progress}%` }} transition={{ ease: 'easeOut' }} />
+        </div>
+      )}
+      <AnimatePresence initial={false}>
+        {link && (
+          <motion.div initial={{ height: 0, opacity: 0 }} animate={{ height: 'auto', opacity: 1 }} exit={{ height: 0, opacity: 0 }} className="overflow-hidden">
+            <div className="pt-3">
+              <Input value={value} onChange={(e) => onChange(e.target.value.trim() || null)} placeholder="https://www.youtube.com/shorts/… · vimeo.com/… · https://…/video.mp4" />
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
+      {!!value && !video && <p className="mt-2 text-xs text-bad">{t('Ce lien n’est pas reconnu comme une vidéo (YouTube, Vimeo, MP4 ou WebM en https).', 'This link is not a recognised video (YouTube, Vimeo, MP4 or WebM over https).')}</p>}
+      <p className="mt-2 text-xs text-muted">{hint} {t(`Max ${VIDEO_MAX_BYTES / 1024 / 1024} Mo.`, `Max ${VIDEO_MAX_BYTES / 1024 / 1024} MB.`)}</p>
+    </div>
+  );
+}
 
 function FieldEditor({ field, value, onChange }: { field: Fld; value: unknown; onChange: (v: unknown) => void }) {
   const { t } = useI18n();
@@ -91,6 +175,8 @@ function FieldEditor({ field, value, onChange }: { field: Fld; value: unknown; o
           <MediaPicker open={media} onClose={() => setMedia(false)} onSelect={(m) => m[0] && onChange(m[0].url)} />
         </div>
       );
+    case 'video':
+      return <VideoField label={field.label} hint={field.hint} value={typeof value === 'string' ? value : ''} onChange={onChange} />;
     case 'list': {
       const list = (Array.isArray(value) ? value : []) as Record<string, unknown>[];
       return (

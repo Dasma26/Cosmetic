@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { motion } from 'framer-motion';
-import { ChevronDown, Moon, Sun } from 'lucide-react';
+import { Moon, Sun } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { DEFAULT_LOGO, DEFAULT_LOGO_DARK } from '@/lib/brand-assets';
@@ -28,9 +28,8 @@ export function Logo({ href = '/', className, compact, large, onClick, label }: 
   );
   if (onClick)
     return (
-      <button type="button" onClick={onClick} className={cx('inline-flex min-w-0 items-center gap-1.5 text-left', className)} aria-label={label ?? name} aria-haspopup="dialog">
+      <button type="button" onClick={onClick} className={cx('inline-flex min-w-0 items-center text-left transition active:scale-95', className)} aria-label={label ?? name} aria-haspopup="dialog">
         {inner}
-        <ChevronDown aria-hidden className="h-4 w-4 shrink-0 text-primary" />
       </button>
     );
   return (

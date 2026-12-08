@@ -82,6 +82,13 @@ export const DEFAULT_CARRIERS = [
   { code: 'other', name: 'Autre', trackingUrlTemplate: null },
 ];
 
+/**
+ * Accueil en 3 parties (court, pour ne pas décourager par un défilement interminable) :
+ *  1. bandeau (titre, photo + vidéo, « Découvrir nos produits », « Prendre rendez-vous → ») puis Hydrater / Nourrir / Sublimer
+ *  2. notre sélection de soins
+ *  3. votre rituel capillaire (texte + vidéo), puis la réassurance
+ * Prestations et newsletter restent disponibles mais masquées (réactivables dans Contenu › Pages).
+ */
 export const DEFAULT_HOME_BLOCKS = [
   {
     id: 'hero',
@@ -94,8 +101,10 @@ export const DEFAULT_HOME_BLOCKS = [
         fr: 'Des soins naturels et performants pour des cheveux forts, souples et brillants.',
         en: 'Natural, effective care for strong, supple and shiny hair.',
       },
-      cta: { label: { fr: 'Découvrir la collection', en: 'Discover the collection' }, href: '/boutique' },
+      cta: { label: { fr: 'Découvrir nos produits', en: 'Discover our products' }, href: '/boutique' },
       imageUrl: null,
+      videoUrl: null,
+      videoFormat: 'vertical',
     },
   },
   {
@@ -114,7 +123,7 @@ export const DEFAULT_HOME_BLOCKS = [
     id: 'collection',
     type: 'collection',
     visible: true,
-    data: { title: { fr: 'Notre collection de soins', en: 'Our care collection' }, source: 'featured', limit: 6 },
+    data: { title: { fr: 'Notre sélection de soins', en: 'Our selection of treatments' }, source: 'featured', limit: 6 },
   },
   {
     id: 'ritual',
@@ -123,34 +132,14 @@ export const DEFAULT_HOME_BLOCKS = [
     data: {
       title: { fr: 'Votre rituel capillaire, pensé avec soin.', en: 'Your hair ritual, thoughtfully designed.' },
       text: {
-        fr: 'Des formulations douces, riches en actifs naturels, pour une beauté capillaire durable.',
-        en: 'Gentle formulas rich in natural actives, for lasting hair beauty.',
+        fr: 'Chez Les Soins Dasma, chaque chevelure mérite une attention particulière.',
+        en: 'At Les Soins Dasma, every head of hair deserves special attention.',
       },
-      cta: { label: { fr: 'En savoir plus', en: 'Learn more' }, href: '/a-propos' },
-      highlights: [
-        { icon: 'leaf', label: { fr: 'Naturellement efficace', en: 'Naturally effective' } },
-        { icon: 'diamond', label: { fr: 'Qualité irréprochable', en: 'Flawless quality' } },
-        { icon: 'heart', label: { fr: 'Beauté au naturel', en: 'Natural beauty' } },
-      ],
+      cta: { label: { fr: 'Découvrir notre histoire', en: 'Discover our story' }, href: '/a-propos' },
+      highlights: [],
       imageUrl: null,
-    },
-  },
-  {
-    id: 'booking',
-    type: 'services',
-    visible: true,
-    data: {
-      title: { fr: 'Prendre rendez-vous pour vos tresses', en: 'Book your braids appointment' },
-      cta: { label: { fr: 'Réserver', en: 'Book now' }, href: '/rendez-vous' },
-    },
-  },
-  {
-    id: 'newsletter',
-    type: 'newsletter',
-    visible: true,
-    data: {
-      title: { fr: 'Rejoignez notre communauté', en: 'Join our community' },
-      text: { fr: 'Recevez nos conseils beauté et nos offres exclusives.', en: 'Get our beauty tips and exclusive offers.' },
+      videoUrl: null,
+      videoFormat: 'horizontal',
     },
   },
   {
@@ -164,6 +153,24 @@ export const DEFAULT_HOME_BLOCKS = [
         { icon: 'headset', label: { fr: 'Service client réactif', en: 'Responsive support' } },
         { icon: 'heart', label: { fr: 'Satisfaction garantie', en: 'Satisfaction guaranteed' } },
       ],
+    },
+  },
+  {
+    id: 'booking',
+    type: 'services',
+    visible: false,
+    data: {
+      title: { fr: 'Prendre rendez-vous pour vos tresses', en: 'Book your braids appointment' },
+      cta: { label: { fr: 'Réserver', en: 'Book now' }, href: '/rendez-vous' },
+    },
+  },
+  {
+    id: 'newsletter',
+    type: 'newsletter',
+    visible: false,
+    data: {
+      title: { fr: 'Rejoignez notre communauté', en: 'Join our community' },
+      text: { fr: 'Recevez nos conseils beauté et nos offres exclusives.', en: 'Get our beauty tips and exclusive offers.' },
     },
   },
 ];

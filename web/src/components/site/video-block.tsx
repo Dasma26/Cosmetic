@@ -17,7 +17,7 @@ interface Item {
 }
 
 /** Lecteur plein écran (iframe YouTube / Vimeo ou <video>) */
-function Player({ video, item, onClose }: { video: VideoSource; item: Item; onClose: () => void }) {
+export function Player({ video, item, onClose }: { video: VideoSource; item: Item; onClose: () => void }) {
   const { t } = useI18n();
   const vertical = item.format !== 'horizontal';
   useEffect(() => {
@@ -105,5 +105,55 @@ export function VideosBlock({ d }: { d: Record<string, any> }) {
       </div>
       <AnimatePresence>{active && video && <Player video={video} item={active} onClose={() => setCurrent(null)} />}</AnimatePresence>
     </section>
+  );
+}
+
+/** Pastille « lecture » animée (onde qui pulse), centrée sur le visuel */
+function PlayBadge({ big = false }: { big?: boolean }) {
+  return (
+    <span className={cx('pointer-events-none absolute left-1/2 top-1/2 grid -translate-x-1/2 -translate-y-1/2 place-items-center', big ? 'h-16 w-16 sm:h-20 sm:w-20' : 'h-14 w-14 sm:h-16 sm:w-16')}>
+      <span aria-hidden className="absolute inset-0 animate-ping rounded-full bg-white/45 [animation-duration:2.2s]" />
+      <span className="relative grid h-full w-full place-items-center rounded-full bg-white/90 text-primary shadow-xl ring-4 ring-white/30 backdrop-blur-sm transition duration-300 group-hover:scale-110">
+        <Play className={cx('ml-1 fill-current', big ? 'h-7 w-7 sm:h-8 sm:w-8' : 'h-6 w-6 sm:h-7 sm:w-7')} />
+      </span>
+    </span>
+  );
+}
+
+/**
+ * Photo de couverture + vidéo (bandeau d'accueil, rituel…) :
+ *  - avec vidéo : la photo sert d'affiche, un bouton ▶ animé ouvre le lecteur plein écran ;
+ *  - sans photo : 1re image de la vidéo (fichier) ou miniature YouTube ;
+ *  - sans vidéo : simple photo.
+ * `className` porte le cadre (ratio, arrondis, ombre).
+ */
+export function VideoCover({ imageUrl, videoUrl, format, label, className, big = false }: { imageUrl?: string | null; videoUrl?: string | null; format?: string; label?: string; className?: string; big?: boolean }) {
+  const { t } = useI18n();
+  const [open, setOpen] = useState(false);
+  const video = parseVideo(videoUrl);
+  const poster = imageUrl || video?.thumb || null;
+  if (!poster && !video) return null;
+  const visual = poster ? (
+    // eslint-disable-next-line @next/next/no-img-element
+    <img src={poster} alt={video ? '' : label ?? ''} className="absolute inset-0 h-full w-full object-cover transition duration-700 group-hover:scale-[1.03]" />
+  ) : video?.kind === 'file' ? (
+    <video src={`${video.src}#t=0.5`} muted playsInline preload="metadata" className="absolute inset-0 h-full w-full object-cover" />
+  ) : (
+    <span className="absolute inset-0 bg-gradient-to-br from-primary/35 to-primary/5" />
+  );
+  if (!video) return <div className={cx('relative overflow-hidden bg-soft', className)}>{visual}</div>;
+  return (
+    <>
+      <button type="button" onClick={() => setOpen(true)} aria-label={`${t('Lire la vidéo', 'Play video')}${label ? ` : ${label}` : ''}`} className={cx('group relative block w-full cursor-pointer overflow-hidden bg-soft', className)}>
+        {visual}
+        <span aria-hidden className="absolute inset-0 bg-gradient-to-t from-black/35 via-transparent to-transparent" />
+        <PlayBadge big={big} />
+        <span className="absolute bottom-3 left-3 inline-flex items-center gap-1.5 rounded-full bg-black/55 px-3 py-1 text-[0.72rem] font-medium text-white backdrop-blur-sm sm:bottom-4 sm:left-4 sm:text-xs">
+          <Play className="h-3 w-3 fill-current" />
+          {t('Regarder la vidéo', 'Watch the video')}
+        </span>
+      </button>
+      <AnimatePresence>{open && <Player video={video} item={{ title: label, format: format === 'horizontal' ? 'horizontal' : 'vertical', posterUrl: poster ?? undefined }} onClose={() => setOpen(false)} />}</AnimatePresence>
+    </>
   );
 }

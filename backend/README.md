@@ -87,6 +87,12 @@ Expiration des commandes non payées · libération des créneaux non réglés �
 ### Photos
 Envoi → conversion WebP/AVIF/JPEG en plusieurs tailles, point focal, retouches non destructives (recadrage, luminosité, filigrane…), détourage optionnel, **cadres** (arche, arrondi, cercle, bordure décalée, polaroïd, feuillage, aucun). Les réponses fournissent `srcset`, `alt`, cadre et point focal.
 
+### Vidéos (accueil, rituel)
+Envoyées depuis l'administration par morceaux de 4 Mo (`POST /admin/media/videos/chunk`) : chaque morceau passe par le proxy `/api` du site sans dépasser sa limite de 4,5 Mo, l'API rassemble le fichier (MP4, WebM ou MOV, 100 Mo max, signature vérifiée) puis l'enregistre dans le stockage (`<boutique>/videos/…`). Aucun réglage CORS supplémentaire.
+
+### Accueil en 3 parties
+`npm run home:v2 -- --dry-run` montre puis `npm run home:v2` applique le nouvel accueil sur une base existante : textes d'origine remplacés (jamais les textes personnalisés), prestations et newsletter **masquées** (réactivables), copie de l'ancien accueil dans `prisma/backups/`.
+
 ### Contenu éditable
 Pages à blocs (accueil, à propos, contact, pages légales, pages libres), menus, FAQ, bandeau d'annonce, galerie de réalisations, messages de contact, newsletter (double opt-in) — `GET /site/config` livre au site et à l'application mobile le thème clair/sombre (clair par défaut), le logo, les menus, les langues et les modules actifs.
 
