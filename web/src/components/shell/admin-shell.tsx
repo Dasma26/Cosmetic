@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Bell, Building2, CalendarDays, Command, ExternalLink, FileText, Gauge, Image as ImageIcon, LogOut, Mail, Megaphone, MessageSquare, Menu, Package, Palette, Percent, Search, Settings, ShieldAlert, ShoppingBag, ShoppingCart, Sparkles, Star, Tags, Truck, UserCog, Users, X } from 'lucide-react';
+import { Bell, Building2, CalendarDays, Command, FileText, Gauge, Globe, Image as ImageIcon, LogOut, Mail, Megaphone, MessageSquare, Menu, Package, Palette, Percent, Search, Settings, ShieldAlert, ShoppingBag, ShoppingCart, Sparkles, Star, Tags, Truck, UserCog, Users, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { cx, fullName } from '@/lib/format';
@@ -171,6 +171,10 @@ export function AdminShell({ children }: { children: ReactNode }) {
         <NavLinks groups={groups} id="admin" onNavigate={onNavigate} />
       </div>
       <div className="mt-4 space-y-3 border-t border-line pt-4">
+        <Link href="/" onClick={onNavigate} className="btn btn-primary w-full">
+          <Globe className="h-4 w-4" />
+          {t('Retour au site', 'Back to the site')}
+        </Link>
         <Link href="/admin/profil" onClick={onNavigate} className="flex items-center gap-3 rounded-2xl p-2 transition hover:bg-soft/70">
           <Avatar name={name} className="h-9 w-9 text-xs" />
           <span className="min-w-0 flex-1">
@@ -212,10 +216,10 @@ export function AdminShell({ children }: { children: ReactNode }) {
             <button type="button" onClick={() => setPaletteOpen(true)} className="btn btn-ghost btn-icon lg:hidden" aria-label={t('Rechercher', 'Search')}>
               <Search className="h-5 w-5" />
             </button>
-            <a href="/" target="_blank" rel="noopener noreferrer" className="btn btn-ghost btn-sm hidden sm:inline-flex">
-              <ExternalLink className="h-4 w-4" />
-              {t('Voir le site', 'View site')}
-            </a>
+            <Link href="/" className="btn btn-ghost btn-sm" aria-label={t('Retour au site', 'Back to the site')}>
+              <Globe className="h-4 w-4" />
+              <span className="hidden min-[400px]:inline">{t('Voir le site', 'View site')}</span>
+            </Link>
             <div className="lg:hidden">
               <ThemeToggle />
             </div>

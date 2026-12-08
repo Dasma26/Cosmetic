@@ -4,7 +4,7 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Bell, Calendar, Heart, Home, LogOut, MailWarning, MapPin, Menu, Package, ShieldCheck, SlidersHorizontal, User } from 'lucide-react';
+import { Bell, Calendar, Globe, Heart, Home, LogOut, MailWarning, MapPin, Menu, Package, ShieldCheck, SlidersHorizontal, User } from 'lucide-react';
 import { api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { cx, fullName } from '@/lib/format';
@@ -84,6 +84,10 @@ export function AccountShell({ children }: { children: ReactNode }) {
           <NavLinks groups={groups} id="account" />
         </div>
         <div className="mt-4 space-y-3 border-t border-line pt-4">
+          <Link href="/" className="btn btn-primary w-full">
+            <Globe className="h-4 w-4" />
+            {t('Retour au site', 'Back to the site')}
+          </Link>
           {isAdmin && (
             <Link href="/admin" className="btn btn-outline w-full">
               {t("Espace d'administration", 'Admin area')}
@@ -110,6 +114,10 @@ export function AccountShell({ children }: { children: ReactNode }) {
             {t('Bonjour', 'Hello')}, <span className="font-medium text-ink">{user.firstName ?? user.email}</span>
           </p>
           <div className="flex items-center gap-1">
+            <Link href="/" className="btn btn-ghost btn-sm" aria-label={t('Retour au site', 'Back to the site')}>
+              <Globe className="h-4 w-4" />
+              <span className="hidden min-[400px]:inline">{t('Le site', 'Site')}</span>
+            </Link>
             <div className="lg:hidden">
               <ThemeToggle />
             </div>
@@ -165,6 +173,10 @@ export function AccountShell({ children }: { children: ReactNode }) {
       <Modal open={menuOpen} onClose={() => setMenuOpen(false)} title={name} description={user.email}>
         <NavLinks groups={groups} id="account-sheet" onNavigate={() => setMenuOpen(false)} />
         <div className="mt-5 space-y-3 border-t border-line pt-4">
+          <Link href="/" onClick={() => setMenuOpen(false)} className="btn btn-primary w-full">
+            <Globe className="h-4 w-4" />
+            {t('Retour au site', 'Back to the site')}
+          </Link>
           {isAdmin && (
             <Link href="/admin" className="btn btn-outline w-full">
               {t("Espace d'administration", 'Admin area')}

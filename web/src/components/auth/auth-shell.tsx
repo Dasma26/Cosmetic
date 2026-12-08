@@ -2,7 +2,8 @@
 
 import type { ReactNode } from 'react';
 import { motion } from 'framer-motion';
-import { Calendar, Heart, Package, ShieldCheck, Sparkles, Users } from 'lucide-react';
+import Link from 'next/link';
+import { ArrowLeft, Calendar, Globe, Heart, Package, ShieldCheck, Sparkles, Users } from 'lucide-react';
 import { Logo, LangSwitch, ThemeToggle } from '@/components/brand/brand';
 import { useI18n } from '@/lib/i18n';
 import { useTheme } from '@/lib/theme';
@@ -30,7 +31,7 @@ export function AuthShell({ children, audience = 'customer', title, subtitle }: 
         <motion.div className="absolute -left-24 -top-24 h-96 w-96 rounded-full bg-white/10 blur-3xl" animate={{ x: [0, 40, 0], y: [0, 30, 0] }} transition={{ duration: 14, repeat: Infinity, ease: 'easeInOut' }} />
         <motion.div className="absolute -bottom-32 right-0 h-[28rem] w-[28rem] rounded-full bg-black/15 blur-3xl" animate={{ x: [0, -30, 0], y: [0, -40, 0] }} transition={{ duration: 18, repeat: Infinity, ease: 'easeInOut' }} />
         <div className="relative flex h-full flex-col justify-between p-12 xl:p-16">
-          <p className="font-heading text-lg font-semibold uppercase tracking-[0.28em]">{site?.shop?.name ?? 'Les Soins Dasma'}</p>
+          <Link href="/" className="font-heading text-lg font-semibold uppercase tracking-[0.28em] transition hover:opacity-80">{site?.shop?.name ?? 'Les Soins Dasma'}</Link>
           <div>
             <motion.div initial={{ opacity: 0, y: 20 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.1 }}>
               <Sparkles className="mb-5 h-8 w-8 opacity-80" />
@@ -58,9 +59,16 @@ export function AuthShell({ children, audience = 'customer', title, subtitle }: 
       <main className="flex min-h-dvh flex-col px-4 py-5 sm:px-8">
         <div className="mx-auto flex w-full max-w-md items-center justify-between lg:max-w-lg">
           <div className="lg:invisible">
-            <Logo href={audience === 'admin' ? '/admin/connexion' : '/connexion'} />
+            <Logo href="/" />
           </div>
           <div className="flex items-center gap-1">
+            <Link href="/" className="btn btn-ghost btn-icon sm:hidden" aria-label={t('Retour au site', 'Back to the site')}>
+              <Globe className="h-5 w-5" />
+            </Link>
+            <Link href="/" className="btn btn-ghost btn-sm hidden sm:inline-flex">
+              <Globe className="h-4 w-4" />
+              {t('Retour au site', 'Back to the site')}
+            </Link>
             <LangSwitch />
             <ThemeToggle />
           </div>
@@ -70,6 +78,10 @@ export function AuthShell({ children, audience = 'customer', title, subtitle }: 
             <h1 className="text-3xl font-semibold sm:text-4xl">{title}</h1>
             {subtitle && <p className="mt-2 text-muted">{subtitle}</p>}
             <div className="mt-8">{children}</div>
+            <Link href="/" className="mt-6 flex items-center justify-center gap-2 rounded-full border border-line px-4 py-2.5 text-sm font-medium text-muted transition hover:border-primary hover:text-primary">
+              <ArrowLeft className="h-4 w-4" />
+              {t('Retour au site', 'Back to the site')}
+            </Link>
           </motion.div>
         </div>
       </main>

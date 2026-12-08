@@ -102,6 +102,8 @@ h1, h2, h3, .font-heading {
 /* Titres dans le code couleur de la marque (les classes text-* de Tailwind restent prioritaires) */
 @layer base {
   h1, h2, h3, h4 { color: var(--c-heading); }
+  /* Sur un fond de couleur (bandeaux, boutons), les titres reprennent la couleur du texte parent */
+  :where(.text-on-primary) :is(h1, h2, h3, h4) { color: inherit; }
 }
 
 ::selection {
