@@ -3,7 +3,8 @@ import { BadRequestException, ConflictException, Injectable, NotFoundException }
 import { ConfigService } from '@nestjs/config';
 import { Prisma, Tenant } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { paged, paginate, randomToken, slugify, t, toCsv, missingLocales } from '../../common/utils';
+import { paged, paginate, randomToken, slugify, t, missingLocales } from '../../common/utils';
+import { frDate, type ExportSpec } from '../../common/utils/export-file';
 import { ProductsService } from '../catalog/products.service';
 import { presentMedia } from '../media/media.presenter';
 import { NotificationsService } from '../notifications/notifications.service';
@@ -336,9 +337,26 @@ export class ContentService {
     return { ...paged(items, total, p.page, p.pageSize), counts: Object.fromEntries(counts.map((c) => [c.status, c._count._all])) };
   }
 
-  async exportSubscribers(tenantId: string) {
-    const rows = await this.prisma.newsletterSubscriber.findMany({ where: { tenantId, status: 'SUBSCRIBED' }, orderBy: { createdAt: 'asc' } });
-    return toCsv(rows.map((r) => ({ email: r.email, langue: r.locale, confirme_le: r.confirmedAt?.toISOString() ?? '' })));
+  async exportSubscribers(tenantId: string): Promise<ExportSpec> {
+    const found = await this.prisma.newsletterSubscriber.findMany({ where: { tenantId, status: 'SUBSCRIBED' }, orderBy: { createdAt: 'asc' } });
+    const rows = found.map((r) => ({ email: r.email, langue: r.locale, confirme_le: r.confirmedAt?.toISOString() ?? '' }));
+    return {
+      rows,
+      pdf: {
+        title: 'Abonnées à la newsletter',
+        subtitle: 'Inscriptions confirmées',
+        summary: [
+          { label: 'Abonnées', value: String(rows.length) },
+          { label: 'En français', value: String(rows.filter((r) => r.langue === 'fr').length) },
+          { label: 'En anglais', value: String(rows.filter((r) => r.langue === 'en').length) },
+        ],
+        columns: [
+          { key: 'email', label: 'E-mail', w: 4 },
+          { key: 'langue', label: 'Langue', w: 1, align: 'center', fmt: (v) => String(v ?? '').toUpperCase() },
+          { key: 'confirme_le', label: 'Confirmée le', w: 1.5, align: 'right', fmt: (v) => frDate(v) },
+        ],
+      },
+    };
   }
 
   async removeSubscriber(tenantId: string, id: string) {

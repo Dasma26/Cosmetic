@@ -1,11 +1,14 @@
-import { BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, UploadedFiles, UseInterceptors } from '@nestjs/common';
+import { BadRequestException, Body, Controller, Delete, Get, Param, Patch, Post, Put, Query, Res, UploadedFiles, UseInterceptors } from '@nestjs/common';
 import { FilesInterceptor } from '@nestjs/platform-express';
 import { ApiConsumes, ApiTags } from '@nestjs/swagger';
+import type { Tenant } from '@prisma/client';
 import { IsOptional, IsString } from 'class-validator';
+import type { Response } from 'express';
 import { PrismaService } from '../../prisma/prisma.service';
-import { CurrentUser, Locale, Public, RequirePermission, Roles, TenantId } from '../../common/decorators';
+import { CurrentTenant, CurrentUser, Locale, Public, RequirePermission, Roles, TenantId } from '../../common/decorators';
 import { PaginationQuery, ReorderDto } from '../../common/dto/common.dto';
 import type { AuthUser } from '../../common/types';
+import { parseFormat, sendExport } from '../../common/utils/export-file';
 import {
   AdminProductQuery,
   BulkStatusDto,
@@ -191,6 +194,12 @@ export class AdminCatalogController {
   @Get('products')
   listProducts(@TenantId() tenantId: string, @Query() q: AdminProductQuery) {
     return this.products.listAdmin(tenantId, q);
+  }
+
+  /** Export du catalogue et des stocks : CSV (défaut) ou PDF (`?format=pdf`) */
+  @Get('products/export')
+  async exportProducts(@CurrentTenant() tenant: Tenant, @Query() q: AdminProductQuery, @Query('format') format: string | undefined, @Res({ passthrough: true }) res: Response) {
+    return sendExport(res, await this.products.exportProducts(tenant.id, q), parseFormat(format), 'produits', { shop: tenant.name });
   }
 
   @Post('products')

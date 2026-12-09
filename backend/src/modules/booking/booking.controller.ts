@@ -5,6 +5,7 @@ import type { Tenant } from '@prisma/client';
 import type { Response } from 'express';
 import { CurrentTenant, CurrentUser, Public, RequirePermission, Roles, TenantId } from '../../common/decorators';
 import { ReorderDto } from '../../common/dto/common.dto';
+import { parseFormat, sendExport } from '../../common/utils/export-file';
 import type { AuthUser } from '../../common/types';
 import { MediaService } from '../media/media.service';
 import { AvailabilityService } from './availability.service';
@@ -195,11 +196,10 @@ export class AdminAgendaController {
     return this.booking.history(tenantId, q);
   }
 
+  /** Export de l'historique : CSV (défaut) ou PDF (`?format=pdf`) */
   @Get('history/export.csv')
-  @Header('Content-Type', 'text/csv; charset=utf-8')
-  @Header('Content-Disposition', 'attachment; filename="rendez-vous.csv"')
-  exportHistory(@TenantId() tenantId: string, @Query() q: AppointmentHistoryQuery) {
-    return this.booking.exportHistoryCsv(tenantId, q);
+  async exportHistory(@CurrentTenant() tenant: Tenant, @Query() q: AppointmentHistoryQuery, @Query('format') format: string | undefined, @Res({ passthrough: true }) res: Response) {
+    return sendExport(res, await this.booking.exportHistoryCsv(tenant.id, q), parseFormat(format), 'rendez-vous', { shop: tenant.name });
   }
 
   @Get('appointments/:id')

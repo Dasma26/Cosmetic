@@ -1,10 +1,11 @@
-import { Body, Controller, Delete, Get, Header, HttpCode, Param, Patch, Post, Put, Query, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query, Res } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { Tenant } from '@prisma/client';
 import type { Response } from 'express';
 import { CurrentTenant, Locale, Public, RequirePermission, Roles, TenantId } from '../../common/decorators';
 import { ReorderDto } from '../../common/dto/common.dto';
+import { parseFormat, sendExport } from '../../common/utils/export-file';
 import { ContentService } from './content.service';
 import {
   BLOCK_TYPES,
@@ -259,10 +260,8 @@ export class AdminNewsletterController {
   }
 
   @Get('subscribers/export')
-  @Header('Content-Type', 'text/csv; charset=utf-8')
-  @Header('Content-Disposition', 'attachment; filename="abonnes-newsletter.csv"')
-  exportCsv(@TenantId() tenantId: string) {
-    return this.content.exportSubscribers(tenantId);
+  async exportCsv(@CurrentTenant() tenant: Tenant, @Query('format') format: string | undefined, @Res({ passthrough: true }) res: Response) {
+    return sendExport(res, await this.content.exportSubscribers(tenant.id), parseFormat(format), 'abonnes-newsletter', { shop: tenant.name });
   }
 
   @Delete('subscribers/:id')

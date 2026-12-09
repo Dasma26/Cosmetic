@@ -13,6 +13,12 @@ export interface Column<T> {
   primary?: boolean;
   /** Masquée sur la carte mobile */
   hideOnMobile?: boolean;
+  /** Carte mobile : placée en haut à droite (badge de statut, newsletter…) */
+  corner?: boolean;
+  /** Carte mobile : mise en valeur à droite de la ligne d'infos (montant, total…) */
+  highlight?: boolean;
+  /** Carte mobile : n'affiche pas le libellé de colonne devant la valeur */
+  noLabel?: boolean;
   align?: 'left' | 'right' | 'center';
   className?: string;
 }
@@ -45,7 +51,9 @@ export function DataTable<T>({ columns, rows, rowKey, loading, onRowClick, empty
   if (!rows?.length) return <>{empty}</>;
 
   const primary = columns.find((c) => c.primary) ?? columns[0];
-  const secondary = columns.filter((c) => c !== primary && !c.hideOnMobile);
+  const corner = columns.filter((c) => c !== primary && !c.hideOnMobile && c.corner);
+  const highlight = columns.find((c) => c !== primary && !c.hideOnMobile && !c.corner && c.highlight);
+  const secondary = columns.filter((c) => c !== primary && c !== highlight && !c.hideOnMobile && !c.corner);
 
   return (
     <>
@@ -84,30 +92,44 @@ export function DataTable<T>({ columns, rows, rowKey, loading, onRowClick, empty
         </div>
       </div>
 
-      {/* Mobile */}
-      <div className="space-y-3 md:hidden">
+      {/* Mobile : cartes compactes — titre + badge en haut, infos en ligne, montant à droite */}
+      <div className="space-y-2 md:hidden">
         {rows.map((row, i) => (
           <motion.div
             key={rowKey(row)}
-            initial={{ opacity: 0, y: 12 }}
+            initial={{ opacity: 0, y: 10 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ delay: Math.min(i, 8) * 0.03 }}
             onClick={onRowClick ? () => onRowClick(row) : undefined}
-            className={cx('card p-4', onRowClick && 'card-hover cursor-pointer active:scale-[0.99]', selected?.has(rowKey(row)) && 'border-primary')}
+            className={cx('card px-3 py-2.5', onRowClick && 'card-hover cursor-pointer active:scale-[0.99]', selected?.has(rowKey(row)) && 'border-primary')}
           >
             {mobileCard ? (
               mobileCard(row)
             ) : (
               <>
-                <div className="font-medium">{primary.cell(row)}</div>
-                <dl className="mt-2 grid grid-cols-2 gap-x-3 gap-y-2 text-sm">
-                  {secondary.map((c) => (
-                    <div key={c.key} className="min-w-0">
-                      <dt className="text-xs text-muted">{c.header}</dt>
-                      <dd className="truncate">{c.cell(row)}</dd>
+                <div className="flex items-start justify-between gap-2">
+                  <div className="min-w-0 flex-1 text-sm font-medium">{primary.cell(row)}</div>
+                  {corner.length > 0 && (
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      {corner.map((c) => (
+                        <span key={c.key}>{c.cell(row)}</span>
+                      ))}
                     </div>
-                  ))}
-                </dl>
+                  )}
+                </div>
+                {(secondary.length > 0 || highlight) && (
+                  <div className="mt-1.5 flex items-end justify-between gap-3 border-t border-line/60 pt-1.5">
+                    <dl className="flex min-w-0 flex-1 flex-wrap gap-x-3 gap-y-0.5 text-[13px] leading-5">
+                      {secondary.map((c) => (
+                        <div key={c.key} className="flex min-w-0 items-center gap-1">
+                          {c.header && !c.noLabel ? <dt className="shrink-0 text-xs text-muted">{c.header}</dt> : null}
+                          <dd className="min-w-0 truncate">{c.cell(row)}</dd>
+                        </div>
+                      ))}
+                    </dl>
+                    {highlight && <div className="shrink-0 text-sm font-semibold text-primary">{highlight.cell(row)}</div>}
+                  </div>
+                )}
               </>
             )}
           </motion.div>

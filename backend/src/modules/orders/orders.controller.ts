@@ -1,9 +1,10 @@
-import { Body, Controller, Delete, Get, Header, HttpCode, NotFoundException, Param, Patch, Post, Query, Req, Res, StreamableFile } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, NotFoundException, Param, Patch, Post, Query, Req, Res, StreamableFile } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import type { Response } from 'express';
 import { CurrentTenant, CurrentUser, Public, RequirePermission, Roles, TenantId } from '../../common/decorators';
 import { PaginationQuery } from '../../common/dto/common.dto';
+import { parseFormat, sendExport } from '../../common/utils/export-file';
 import type { AppRequest, AuthUser } from '../../common/types';
 import { PrismaService } from '../../prisma/prisma.service';
 import { ShippingService } from '../shipping/shipping.service';
@@ -148,11 +149,10 @@ export class AdminOrdersController {
     return this.orders.toShip(tenantId);
   }
 
+  /** Export des commandes : CSV (défaut) ou PDF (`?format=pdf`) */
   @Get('export.csv')
-  @Header('Content-Type', 'text/csv; charset=utf-8')
-  @Header('Content-Disposition', 'attachment; filename="commandes.csv"')
-  async exportCsv(@TenantId() tenantId: string, @Query() q: AdminOrderQuery) {
-    return this.orders.exportCsv(tenantId, q);
+  async exportCsv(@CurrentTenant() tenant: Tenant, @Query() q: AdminOrderQuery, @Query('format') format: string | undefined, @Res({ passthrough: true }) res: Response) {
+    return sendExport(res, await this.orders.exportCsv(tenant.id, q), parseFormat(format), 'commandes', { shop: tenant.name });
   }
 
   @Get(':id')

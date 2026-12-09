@@ -13,7 +13,7 @@ import { Button } from '@/components/ui/button';
 import { Column, DataTable } from '@/components/ui/data-table';
 import { Badge, ErrorState, PageLoader } from '@/components/ui/feedback';
 import { Field, Input, Switch, Textarea } from '@/components/ui/form';
-import { PageHeader, Pagination, SearchInput, Section, Tabs } from '@/components/ui/layout-bits';
+import { FilterBar, PageHeader, Pagination, Section, Tabs } from '@/components/ui/layout-bits';
 import { useContentLocales } from '@/components/ui/localized-input';
 import { useConfirm } from '@/components/ui/overlay';
 import { useToast } from '@/components/ui/toast';
@@ -189,15 +189,15 @@ function Logs() {
   const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['admin', 'email-logs', search, page], queryFn: () => api.get<Paged<Log>>('/admin/email-templates/logs', { q: search || undefined, page, pageSize: 20 }), placeholderData: (p) => p });
   const columns: Column<Log>[] = [
     { key: 'to', header: t('Destinataire', 'Recipient'), primary: true, cell: (r) => r.to },
-    { key: 'subject', header: t('Objet', 'Subject'), cell: (r) => <span className="line-clamp-1">{r.subject}</span> },
+    { key: 'subject', header: t('Objet', 'Subject'), noLabel: true, cell: (r) => <span className="line-clamp-1">{r.subject}</span> },
     { key: 'tpl', header: t('Modèle', 'Template'), hideOnMobile: true, cell: (r) => <code className="text-xs">{r.templateKey}</code> },
-    { key: 'status', header: t('Statut', 'Status'), cell: (r) => <Badge tone={r.status === 'SENT' ? 'success' : r.status === 'FAILED' ? 'danger' : 'neutral'}>{r.status === 'SENT' ? t('Envoyé', 'Sent') : r.status === 'FAILED' ? t('Échec', 'Failed') : r.status}</Badge> },
-    { key: 'date', header: 'Date', align: 'right', cell: (r) => dateTime(r.createdAt) },
+    { key: 'status', header: t('Statut', 'Status'), corner: true, cell: (r) => <Badge tone={r.status === 'SENT' ? 'success' : r.status === 'FAILED' ? 'danger' : 'neutral'}>{r.status === 'SENT' ? t('Envoyé', 'Sent') : r.status === 'FAILED' ? t('Échec', 'Failed') : r.status}</Badge> },
+    { key: 'date', header: 'Date', align: 'right', noLabel: true, cell: (r) => <span className="text-muted">{dateTime(r.createdAt)}</span> },
   ];
   if (isError) return <ErrorState onRetry={() => refetch()} />;
   return (
     <div className="space-y-4">
-      <SearchInput value={q} onChange={(v) => { setQ(v); setPage(1); }} placeholder={t('Adresse ou modèle…', 'Address or template…')} className="max-w-sm" />
+      <FilterBar search={q} onSearch={(v) => { setQ(v); setPage(1); }} placeholder={t('Adresse ou modèle…', 'Address or template…')} />
       <DataTable columns={columns} rows={data?.items} rowKey={(r) => r.id} loading={isLoading} />
       {data && <Pagination page={data.page} pageCount={data.pageCount} total={data.total} onPage={setPage} />}
     </div>

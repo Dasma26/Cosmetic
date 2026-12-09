@@ -98,21 +98,21 @@ export default function AbandonedCartsPage() {
           <div className="card"><EmptyState icon={ShoppingCart} title={t('Aucun panier abandonné', 'No abandoned carts')} text={t('Bonne nouvelle : toutes vos clientes vont au bout de leur commande !', 'Good news: every customer completes their order!')} /></div>
         ) : (
           <>
-            <div className="grid gap-4 lg:grid-cols-2">
+            <div className="grid gap-2.5 sm:gap-4 lg:grid-cols-2">
               {list.data.items.map((c, i) => (
-                <motion.article key={c.id} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 8) * 0.04 }} className="card flex flex-col gap-3 p-5">
+                <motion.article key={c.id} initial={{ opacity: 0, y: 14 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 8) * 0.04 }} className="card flex flex-col gap-2 p-3 sm:gap-3 sm:p-5">
                   <header className="flex items-start justify-between gap-3">
                     <div className="flex min-w-0 items-center gap-3">
-                      <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary/12 text-primary"><UserRound className="h-5 w-5" /></span>
+                      <span className="grid h-9 w-9 shrink-0 place-items-center rounded-full bg-primary/12 text-primary sm:h-10 sm:w-10"><UserRound className="h-4 w-4 sm:h-5 sm:w-5" /></span>
                       <div className="min-w-0">
                         <p className="truncate font-semibold">{c.name ?? c.email ?? t('Visiteuse', 'Visitor')}</p>
                         <p className="truncate text-xs text-muted">{c.name ? c.email : c.isGuest ? t('Sans compte', 'No account') : ''}</p>
                       </div>
                     </div>
-                    <p className="shrink-0 text-lg font-semibold text-primary">{money(c.totalCents)}</p>
+                    <p className="shrink-0 text-base font-semibold text-primary sm:text-lg">{money(c.totalCents)}</p>
                   </header>
 
-                  <ul className="space-y-1 text-sm">
+                  <ul className="space-y-0.5 text-[13px] sm:space-y-1 sm:text-sm">
                     {c.items.slice(0, 4).map((l, n) => (
                       <li key={n} className="flex justify-between gap-3">
                         <span className="truncate">{l.quantity} × {L(l.name)}{l.variantName ? <span className="text-muted"> · {typeof l.variantName === 'string' ? l.variantName : L(l.variantName)}</span> : null}</span>
@@ -122,7 +122,7 @@ export default function AbandonedCartsPage() {
                     {c.items.length > 4 && <li className="text-xs text-muted">+ {c.items.length - 4} {t('autre(s) article(s)', 'more item(s)')}</li>}
                   </ul>
 
-                  <footer className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+                  <footer className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 sm:pt-3">
                     <div className="flex flex-wrap items-center gap-2 text-xs text-muted">
                       <span className="flex items-center gap-1"><Clock className="h-3.5 w-3.5" />{dateTime(c.updatedAt)}</span>
                       {c.recovered ? <Badge tone="success" dot>{t('Récupéré', 'Recovered')}</Badge> : c.remindedAt ? <Badge tone="info" dot>{t('Relancé', 'Reminded')} · {dateTime(c.remindedAt)}</Badge> : <Badge tone="warning" dot>{t('À relancer', 'To remind')}</Badge>}

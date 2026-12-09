@@ -13,7 +13,8 @@ import { Prisma, Tenant } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { AddressDto, normalizeAddress, validatePostalCode } from '../../common/dto/address.dto';
 import type { AuthUser } from '../../common/types';
-import { nextNumber, paged, paginate, t, toCsv } from '../../common/utils';
+import { nextNumber, paged, paginate, t } from '../../common/utils';
+import { eur, frDate, type ExportSpec } from '../../common/utils/export-file';
 import { CartService } from '../cart/cart.service';
 import { stockConsumption, VARIANT_WITH_PRODUCT, VariantWithProduct } from '../cart/stock.util';
 import { ProductsService } from '../catalog/products.service';
@@ -699,32 +700,60 @@ export class OrdersService {
     return { buffer: await this.invoices.renderPickingSlip(order), filename: `bon-preparation-${order.number}.pdf` };
   }
 
-  async exportCsv(tenantId: string, q: AdminOrderQuery) {
-    const rows = await this.prisma.order.findMany({ where: this.adminWhere(tenantId, q), include: { items: true, invoices: true }, orderBy: { createdAt: 'desc' }, take: 10_000 });
-    return toCsv(
-      rows.map((o) => {
-        const a = o.shippingAddress as Record<string, string>;
-        return {
-          Numero: o.number,
-          Date: o.createdAt,
-          Statut: o.status,
-          Paiement: o.paymentStatus,
-          Client: `${a.firstName} ${a.lastName}`,
-          Email: o.email,
-          Ville: a.city,
-          Pays: a.country,
-          'Sous-total (EUR)': (o.subtotalCents / 100).toFixed(2),
-          'Remise (EUR)': (o.discountCents / 100).toFixed(2),
-          'Livraison (EUR)': (o.shippingCents / 100).toFixed(2),
-          'TVA incluse (EUR)': (o.taxCents / 100).toFixed(2),
-          'Total (EUR)': (o.totalCents / 100).toFixed(2),
-          'Rembourse (EUR)': (o.refundedCents / 100).toFixed(2),
-          Code_promo: o.promoCode ?? '',
-          Facture: o.invoices.find((i) => i.type === 'INVOICE')?.number ?? '',
-          Articles: o.items.map((i) => `${i.quantity}× ${t(i.name, 'fr')} (${i.sku})`).join(' | '),
-        };
-      }),
-    );
+  async exportCsv(tenantId: string, q: AdminOrderQuery): Promise<ExportSpec> {
+    const found = await this.prisma.order.findMany({ where: this.adminWhere(tenantId, q), include: { items: true, invoices: true }, orderBy: { createdAt: 'desc' }, take: 10_000 });
+    const rows = found.map((o) => {
+      const a = o.shippingAddress as Record<string, string>;
+      return {
+        Numero: o.number,
+        Date: o.createdAt,
+        Statut: o.status,
+        Paiement: o.paymentStatus,
+        Client: `${a.firstName} ${a.lastName}`,
+        Email: o.email,
+        Ville: a.city,
+        Pays: a.country,
+        'Sous-total (EUR)': (o.subtotalCents / 100).toFixed(2),
+        'Remise (EUR)': (o.discountCents / 100).toFixed(2),
+        'Livraison (EUR)': (o.shippingCents / 100).toFixed(2),
+        'TVA incluse (EUR)': (o.taxCents / 100).toFixed(2),
+        'Total (EUR)': (o.totalCents / 100).toFixed(2),
+        'Rembourse (EUR)': (o.refundedCents / 100).toFixed(2),
+        Code_promo: o.promoCode ?? '',
+        Facture: o.invoices.find((i) => i.type === 'INVOICE')?.number ?? '',
+        Articles: o.items.map((i) => `${i.quantity}× ${t(i.name, 'fr')} (${i.sku})`).join(' | '),
+      };
+    });
+    const collected = found.filter((o) => ['PAID', 'REFUNDED', 'PARTIALLY_REFUNDED'].includes(o.paymentStatus as string));
+    const total = collected.reduce((a, o) => a + o.totalCents, 0);
+    const refunded = found.reduce((a, o) => a + o.refundedCents, 0);
+    const STATUS_FR: Record<string, string> = { PENDING_PAYMENT: 'En attente', PAID: 'Payée', PREPARING: 'En préparation', SHIPPED: 'Expédiée', DELIVERED: 'Livrée', CANCELLED: 'Annulée', REFUNDED: 'Remboursée', RETURNED: 'Retournée' };
+    const PAY_FR: Record<string, string> = { PENDING: 'En attente', PAID: 'Payée', FAILED: 'Échec', REFUNDED: 'Remboursée', PARTIALLY_REFUNDED: 'Remb. partiel' };
+    const filters = [q.toShip ? 'À expédier' : '', q.status ? `Statut : ${STATUS_FR[q.status] ?? q.status}` : '', q.paymentStatus ? `Paiement : ${PAY_FR[q.paymentStatus] ?? q.paymentStatus}` : '', q.from ? `Depuis le ${frDate(q.from)}` : '', q.to ? `Jusqu'au ${frDate(q.to)}` : '', q.q ? `Recherche « ${q.q} »` : ''].filter(Boolean);
+    return {
+      rows,
+      pdf: {
+        title: 'Commandes',
+        landscape: true,
+        subtitle: filters.length ? filters.join(' · ') : 'Toutes les commandes',
+        summary: [
+          { label: 'Commandes', value: String(found.length) },
+          { label: 'Encaissé TTC', value: eur(total / 100) },
+          { label: 'Remboursé', value: eur(refunded / 100) },
+        ],
+        columns: [
+          { key: 'Numero', label: 'N°', w: 1.7 },
+          { key: 'Date', label: 'Date', w: 1.5, fmt: (v) => frDate(v, true) },
+          { key: 'Client', label: 'Cliente', w: 2 },
+          { key: 'Ville', label: 'Ville', w: 1.3 },
+          { key: 'Statut', label: 'Statut', w: 1.3, fmt: (v) => STATUS_FR[String(v)] ?? String(v) },
+          { key: 'Paiement', label: 'Paiement', w: 1.2, fmt: (v) => PAY_FR[String(v)] ?? String(v) },
+          { key: 'Livraison (EUR)', label: 'Livraison', w: 1, align: 'right', fmt: (v) => eur(v) },
+          { key: 'Remise (EUR)', label: 'Remise', w: 1, align: 'right', fmt: (v) => eur(v) },
+          { key: 'Total (EUR)', label: 'Total TTC', w: 1.2, align: 'right', fmt: (v) => eur(v) },
+        ],
+      },
+    };
   }
 
   // ═══════════════════════════ Utilitaires partagés ═══════════════════════════

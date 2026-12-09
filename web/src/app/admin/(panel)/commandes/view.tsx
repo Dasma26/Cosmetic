@@ -4,8 +4,8 @@ import { useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Download, PackageCheck, ShoppingBag, Truck } from 'lucide-react';
-import { api, downloadFile, errorMessage } from '@/lib/api';
+import { PackageCheck, ShoppingBag, Truck } from 'lucide-react';
+import { api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { useDebounce } from '@/lib/hooks';
 import { useI18n } from '@/lib/i18n';
@@ -14,7 +14,8 @@ import type { OrderListItem, Paged } from '@/lib/types';
 import { Button } from '@/components/ui/button';
 import { DataTable, type Column } from '@/components/ui/data-table';
 import { Badge, EmptyState, ErrorState } from '@/components/ui/feedback';
-import { PageHeader, Pagination, SearchInput, Tabs } from '@/components/ui/layout-bits';
+import { ExportButtons } from '@/components/ui/export-buttons';
+import { FilterBar, PageHeader, Pagination, Tabs } from '@/components/ui/layout-bits';
 import { useToast } from '@/components/ui/toast';
 
 type Resp = Paged<OrderListItem> & { statusCounts: Record<string, number> };
@@ -60,12 +61,12 @@ export function OrdersView() {
   const columns: Column<OrderListItem>[] = [
     { key: 'sel', header: '', hideOnMobile: true, className: 'w-10', cell: (o) => <input type="checkbox" aria-label={o.number} className="h-4 w-4 accent-[var(--c-primary)]" checked={sel.has(o.id)} onClick={(e) => e.stopPropagation()} onChange={() => toggle(o.id)} /> },
     { key: 'number', header: t('Commande', 'Order'), primary: true, cell: (o) => <span className="font-semibold">{o.number}</span> },
-    { key: 'date', header: t('Date', 'Date'), cell: (o) => <span className="text-muted">{dateTime(o.createdAt)}</span> },
-    { key: 'customer', header: t('Cliente', 'Customer'), cell: (o) => (<><span className="block">{o.customerName}</span><span className="block text-xs text-muted">{o.city}</span></>) },
-    { key: 'status', header: t('Statut', 'Status'), cell: (o) => { const m = orderStatusMeta(o.status, t); return <Badge tone={m.tone} dot>{m.label}</Badge>; } },
+    { key: 'date', header: t('Date', 'Date'), noLabel: true, cell: (o) => <span className="text-muted">{dateTime(o.createdAt)}</span> },
+    { key: 'customer', header: t('Cliente', 'Customer'), noLabel: true, cell: (o) => (<><span className="md:block">{o.customerName}</span><span className="ml-1 text-xs text-muted md:ml-0 md:block">{o.city}</span></>) },
+    { key: 'status', header: t('Statut', 'Status'), corner: true, cell: (o) => { const m = orderStatusMeta(o.status, t); return <Badge tone={m.tone} dot>{m.label}</Badge>; } },
     { key: 'pay', header: t('Paiement', 'Payment'), hideOnMobile: true, cell: (o) => { const m = paymentStatusMeta(o.paymentStatus, t); return <Badge tone={m.tone}>{m.label}</Badge>; } },
-    { key: 'track', header: t('Suivi', 'Tracking'), cell: (o) => (o.tracking ? <span className="inline-flex items-center gap-1 text-xs text-primary"><Truck className="h-3.5 w-3.5" />{o.tracking.trackingNumber}</span> : <span className="text-xs text-muted">—</span>) },
-    { key: 'total', header: t('Total', 'Total'), align: 'right', cell: (o) => <span className="font-semibold">{money(o.totalCents, o.currency)}</span> },
+    { key: 'track', header: t('Suivi', 'Tracking'), noLabel: true, cell: (o) => (o.tracking ? <span className="inline-flex items-center gap-1 text-xs text-primary"><Truck className="h-3.5 w-3.5" />{o.tracking.trackingNumber}</span> : <span className="hidden text-xs text-muted md:inline">—</span>) },
+    { key: 'total', header: t('Total', 'Total'), align: 'right', highlight: true, cell: (o) => <span className="font-semibold">{money(o.totalCents, o.currency)}</span> },
   ];
 
   return (
@@ -73,11 +74,7 @@ export function OrdersView() {
       <PageHeader
         title={t('Commandes', 'Orders')}
         description={t('Préparez, expédiez et suivez chaque commande.', 'Prepare, ship and follow each order.')}
-        actions={
-          <Button variant="outline" icon={Download} onClick={() => downloadFile('/admin/orders/export.csv', 'commandes.csv', { status: tab !== 'all' && tab !== 'to-ship' ? tab : undefined, toShip: tab === 'to-ship' ? true : undefined, q: q || undefined }).catch((e) => toast.error(errorMessage(e)))}>
-            {t('Exporter CSV', 'Export CSV')}
-          </Button>
-        }
+        actions={<ExportButtons path="/admin/orders/export.csv" filename="commandes" query={{ status: tab !== 'all' && tab !== 'to-ship' ? tab : undefined, toShip: tab === 'to-ship' ? true : undefined, q: q || undefined }} />}
       />
       <Tabs
         value={tab}
@@ -88,9 +85,7 @@ export function OrdersView() {
           ...STATUSES.map((s) => ({ key: s, label: orderStatusMeta(s, t).label, count: counts[s] ?? 0 })),
         ]}
       />
-      <div className="my-4 flex flex-wrap items-center gap-3">
-        <SearchInput className="w-full sm:max-w-sm" value={search} onChange={(v) => { setSearch(v); setPage(1); }} placeholder={t('N° de commande, e-mail, nom, suivi…', 'Order no., email, name, tracking…')} />
-      </div>
+      <FilterBar search={search} onSearch={(v) => { setSearch(v); setPage(1); }} placeholder={t('N° de commande, e-mail, nom, suivi…', 'Order no., email, name, tracking…')} />
 
       <AnimatePresence>
         {sel.size > 0 && (

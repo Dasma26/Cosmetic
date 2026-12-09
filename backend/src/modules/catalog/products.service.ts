@@ -2,6 +2,7 @@ import { BadRequestException, Injectable, NotFoundException } from '@nestjs/comm
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { missingLocales, paged, paginate, slugify, t } from '../../common/utils';
+import { eur, type ExportSpec } from '../../common/utils/export-file';
 import { presentMedia } from '../media/media.presenter';
 import { NotificationsService } from '../notifications/notifications.service';
 import { TenantsService } from '../tenants/tenants.service';
@@ -130,6 +131,53 @@ export class ProductsService {
     if (q.lowStock) result.items = result.items.filter((i) => i.lowStock || !i.inStock);
     result.items = result.items.map((i) => ({ ...i, missingTranslations: missingLocales(i.name, tenant.locales) }));
     return result;
+  }
+
+  /** Catalogue / état des stocks : une ligne par contenance (variante), mêmes filtres que la liste. */
+  async exportProducts(tenantId: string, q: AdminProductQuery): Promise<ExportSpec> {
+    const where: Prisma.ProductWhereInput = { AND: [{ tenantId }, q.status ? { status: q.status as Prisma.EnumPublishStatusFilter['equals'] } : {}, await this.filters(tenantId, q)] };
+    const products = await this.prisma.product.findMany({ where, orderBy: [{ position: 'asc' }, { createdAt: 'desc' }], take: 5_000, include: { variants: { where: { isActive: true }, orderBy: { position: 'asc' } } } });
+    const STATUS_FR: Record<string, string> = { PUBLISHED: 'En ligne', DRAFT: 'Brouillon', SCHEDULED: 'Programmé', ARCHIVED: 'Archivé' };
+    let rows = products.flatMap((p) =>
+      p.variants.map((v) => ({
+        Produit: t(p.name, 'fr'),
+        Statut: STATUS_FR[p.status] ?? p.status,
+        SKU: v.sku,
+        Contenance: v.volume ?? t(v.name, 'fr'),
+        'Prix (EUR)': (v.priceCents / 100).toFixed(2),
+        Stock: v.stock,
+        Seuil_alerte: v.lowStockThreshold,
+        'Valeur stock (EUR)': ((v.priceCents * v.stock) / 100).toFixed(2),
+        Code_barres: v.barcode ?? '',
+      })),
+    );
+    if (q.lowStock) rows = rows.filter((r) => r.Stock <= r.Seuil_alerte);
+    const units = rows.reduce((a, r) => a + r.Stock, 0);
+    const value = rows.reduce((a, r) => a + Number(r['Valeur stock (EUR)']), 0);
+    const out = rows.filter((r) => r.Stock <= 0).length;
+    const filters = [q.status ? `Statut : ${STATUS_FR[q.status] ?? q.status}` : '', q.lowStock ? 'Stock faible' : '', q.q ? `Recherche « ${q.q} »` : ''].filter(Boolean);
+    return {
+      rows,
+      pdf: {
+        title: 'Catalogue et stocks',
+        subtitle: filters.length ? filters.join(' · ') : 'Tous les produits',
+        summary: [
+          { label: 'Références', value: String(rows.length) },
+          { label: 'Unités en stock', value: String(units) },
+          { label: 'Valeur du stock', value: eur(value) },
+          { label: 'En rupture', value: String(out) },
+        ],
+        columns: [
+          { key: 'Produit', label: 'Produit', w: 3 },
+          { key: 'Contenance', label: 'Contenance', w: 1.3 },
+          { key: 'SKU', label: 'Référence', w: 1.5 },
+          { key: 'Statut', label: 'Statut', w: 1.1 },
+          { key: 'Prix (EUR)', label: 'Prix', w: 1, align: 'right', fmt: (v) => eur(v) },
+          { key: 'Stock', label: 'Stock', w: 0.8, align: 'right' },
+          { key: 'Valeur stock (EUR)', label: 'Valeur', w: 1.1, align: 'right', fmt: (v) => eur(v) },
+        ],
+      },
+    };
   }
 
   async getAdmin(tenantId: string, id: string) {

@@ -5,8 +5,8 @@ import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
-import { AlertTriangle, CalendarDays, ClipboardList, Download, Globe2, RotateCcw, Store, Wallet } from 'lucide-react';
-import { api, downloadFile, errorMessage } from '@/lib/api';
+import { AlertTriangle, CalendarDays, ClipboardList, Globe2, RotateCcw, Store, Wallet } from 'lucide-react';
+import { api } from '@/lib/api';
 import { useDebounce } from '@/lib/hooks';
 import { useI18n } from '@/lib/i18n';
 import { appointmentStatusMeta, onSiteMethodLabel } from '@/lib/status';
@@ -18,7 +18,8 @@ import { Button } from '@/components/ui/button';
 import { DataTable, type Column } from '@/components/ui/data-table';
 import { Badge, EmptyState, ErrorState } from '@/components/ui/feedback';
 import { SegmentedControl } from '@/components/ui/form';
-import { PageHeader, Pagination, SearchInput, StatCard, Tabs } from '@/components/ui/layout-bits';
+import { ExportButtons } from '@/components/ui/export-buttons';
+import { FilterBar, FilterSelect, PageHeader, Pagination, StatCard, Tabs } from '@/components/ui/layout-bits';
 import { useToast } from '@/components/ui/toast';
 
 type View = 'all' | 'upcoming' | 'to-close' | 'done' | 'cancelled';
@@ -88,6 +89,7 @@ export function AppointmentsHistoryView() {
     {
       key: 'customer',
       header: t('Cliente', 'Customer'),
+      noLabel: true,
       cell: (a) => (
         <span className="block min-w-0">
           <span className="block truncate">{a.customerName}</span>
@@ -96,11 +98,12 @@ export function AppointmentsHistoryView() {
       ),
     },
     { key: 'service', header: t('Prestation', 'Service'), hideOnMobile: true, cell: (a) => <span className="line-clamp-2">{L(a.service.name)}</span> },
-    { key: 'status', header: t('Statut', 'Status'), cell: (a) => { const m = appointmentStatusMeta(a.status, t); return <Badge tone={m.tone} dot>{m.label}</Badge>; } },
+    { key: 'status', header: t('Statut', 'Status'), corner: true, cell: (a) => { const m = appointmentStatusMeta(a.status, t); return <Badge tone={m.tone} dot>{m.label}</Badge>; } },
     {
       key: 'collected',
       header: t('Encaissé', 'Collected'),
       align: 'right',
+      highlight: true,
       cell: (a) => (
         <span className="block text-right">
           <span className="block font-semibold">{money(a.collectedCents ?? 0)}<span className="font-normal text-muted"> / {money(a.priceCents)}</span></span>
@@ -128,16 +131,14 @@ export function AppointmentsHistoryView() {
         description={t('Tous les rendez-vous, passés et à venir, avec ce qui a été encaissé en ligne et au salon.', 'Every appointment, past and upcoming, with what was collected online and on site.')}
         actions={
           <div className="flex flex-wrap gap-2">
-            <Link href="/admin/agenda"><Button variant="outline" icon={CalendarDays}>{t('Agenda', 'Agenda')}</Button></Link>
-            <Button variant="outline" icon={Download} onClick={() => downloadFile('/admin/agenda/history/export.csv', 'rendez-vous.csv', { view, q: q || undefined, ...range }).catch((e) => toast.error(errorMessage(e)))}>
-              {t('Exporter CSV', 'Export CSV')}
-            </Button>
+            <Link href="/admin/agenda"><Button variant="outline" size="sm" icon={CalendarDays}>{t('Agenda', 'Agenda')}</Button></Link>
+            <ExportButtons path="/admin/agenda/history/export.csv" filename="rendez-vous" query={{ view, q: q || undefined, ...range }} />
           </div>
         }
       />
 
       {/* Totaux encaissés sur la sélection */}
-      <div className="mb-5 grid grid-cols-2 gap-3 xl:grid-cols-4">
+      <div className="mb-4 grid grid-cols-2 gap-2 sm:mb-5 sm:gap-3 xl:grid-cols-4">
         <StatCard label={t('Total encaissé', 'Total collected')} value={totals?.collectedCents ?? 0} format={(n) => money(n)} icon={Wallet} tone="ok" hint={t(`sur ${money(totals?.priceCents ?? 0)} de prestations`, `of ${money(totals?.priceCents ?? 0)} booked`)} delay={0} />
         <StatCard label={t('Payé en ligne', 'Paid online')} value={totals?.onlineCents ?? 0} format={(n) => money(n)} icon={Globe2} hint={t('Acomptes et paiements Stripe, nets', 'Stripe deposits & payments, net')} delay={0.05} />
         <StatCard label={t('Encaissé au salon', 'Collected on site')} value={totals?.onSiteCents ?? 0} format={(n) => money(n)} icon={Store} hint={t('Saisi en clôturant la prestation', 'Entered when closing the service')} delay={0.1} />
@@ -159,20 +160,28 @@ export function AppointmentsHistoryView() {
         </motion.p>
       )}
 
-      <div className="my-4 flex flex-wrap items-center gap-3">
-        <SearchInput className="w-full sm:max-w-sm" value={search} onChange={(v) => { setSearch(v); setPage(1); }} placeholder={t('Nom, e-mail, téléphone, n° RDV…', 'Name, email, phone, appt no.…')} />
-        <SegmentedControl
-          className="overflow-x-auto"
-          value={period}
-          onChange={(v) => { setPeriod(v); setPage(1); }}
-          options={[
-            { value: 'month', label: t('Ce mois', 'This month') },
-            { value: 'last-month', label: t('Mois dernier', 'Last month') },
-            { value: 'year', label: t('Cette année', 'This year') },
-            { value: 'all', label: t('Tout', 'All') },
-          ]}
-        />
-      </div>
+      <FilterBar search={search} onSearch={(v) => { setSearch(v); setPage(1); }} placeholder={t('Nom, e-mail, tél., n° RDV…', 'Name, email, phone, no.…')}>
+        {/* Période : liste compacte sur mobile, boutons segmentés dès la tablette */}
+        <FilterSelect className="max-w-[7.25rem] md:hidden" value={period} onChange={(e) => { setPeriod(e.target.value as typeof period); setPage(1); }} aria-label={t('Période', 'Period')}>
+          <option value="month">{t('Ce mois', 'This month')}</option>
+          <option value="last-month">{t('Mois dernier', 'Last month')}</option>
+          <option value="year">{t('Cette année', 'This year')}</option>
+          <option value="all">{t('Tout', 'All')}</option>
+        </FilterSelect>
+        <div className="hidden shrink-0 md:block">
+          <SegmentedControl
+            className="shrink-0"
+            value={period}
+            onChange={(v) => { setPeriod(v); setPage(1); }}
+            options={[
+              { value: 'month', label: t('Ce mois', 'This month') },
+              { value: 'last-month', label: t('Mois dernier', 'Last month') },
+              { value: 'year', label: t('Cette année', 'This year') },
+              { value: 'all', label: t('Tout', 'All') },
+            ]}
+          />
+        </div>
+      </FilterBar>
 
       {isError ? (
         <ErrorState onRetry={() => refetch()} />

@@ -85,25 +85,25 @@ export default function PromotionsPage() {
           <div className="card"><EmptyState icon={Tag} title={t('Aucun code promo', 'No promo codes')} text={t('Ex. : BIENVENUE10 pour une première commande.', 'E.g. WELCOME10 for a first order.')} /></div>
         ) : (
           <>
-            <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
+            <div className="grid gap-2.5 sm:gap-4 md:grid-cols-2 xl:grid-cols-3">
               {data.items.map((p, i) => (
-                <motion.article key={p.id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 8) * 0.04 }} className={cx('card relative overflow-hidden p-5', (!p.isActive || expired(p)) && 'opacity-65')}>
+                <motion.article key={p.id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 8) * 0.04 }} className={cx('card relative overflow-hidden p-3.5 sm:p-5', (!p.isActive || expired(p)) && 'opacity-65')}>
                   <span className="absolute -right-3 top-1/2 h-6 w-6 -translate-y-1/2 rounded-full bg-canvas" /><span className="absolute -left-3 top-1/2 h-6 w-6 -translate-y-1/2 rounded-full bg-canvas" />
                   <div className="flex items-start justify-between gap-3">
                     <div>
-                      <button type="button" className="inline-flex items-center gap-2 font-mono text-lg font-bold tracking-wide" onClick={() => { navigator.clipboard?.writeText(p.code); toast.success(t('Code copié', 'Code copied')); }}>{p.code}<Copy className="h-4 w-4 text-muted" /></button>
-                      <p className="mt-0.5 flex items-center gap-1.5 text-2xl font-semibold text-primary">{p.type === 'FREE_SHIPPING' ? <Truck className="h-6 w-6" /> : <Percent className="h-5 w-5" />}{summary(p)}</p>
+                      <button type="button" className="inline-flex items-center gap-2 font-mono text-base font-bold tracking-wide sm:text-lg" onClick={() => { navigator.clipboard?.writeText(p.code); toast.success(t('Code copié', 'Code copied')); }}>{p.code}<Copy className="h-4 w-4 text-muted" /></button>
+                      <p className="mt-0.5 flex items-center gap-1.5 text-xl font-semibold text-primary sm:text-2xl">{p.type === 'FREE_SHIPPING' ? <Truck className="h-6 w-6" /> : <Percent className="h-5 w-5" />}{summary(p)}</p>
                     </div>
                     {expired(p) ? <Badge tone="neutral">{t('Expiré', 'Expired')}</Badge> : p.isActive ? <Badge tone="success" dot>{t('Actif', 'Active')}</Badge> : <Badge tone="neutral">{t('Inactif', 'Inactive')}</Badge>}
                   </div>
-                  <ul className="mt-3 space-y-0.5 text-sm text-muted">
+                  <ul className="mt-2 space-y-0.5 text-[13px] text-muted sm:mt-3 sm:text-sm">
                     {p.minSubtotalCents > 0 && <li>{t('Dès', 'From')} {money(p.minSubtotalCents)} {t("d'achat", 'spend')}</li>}
                     {p.firstOrderOnly && <li>{t('Première commande uniquement', 'First order only')}</li>}
                     {(p.startsAt || p.endsAt) && <li>{p.startsAt ? date(p.startsAt) : '…'} → {p.endsAt ? date(p.endsAt) : '…'}</li>}
                     <li>{p.usedCount}{p.maxUses ? ` / ${p.maxUses}` : ''} {t('utilisation(s)', 'use(s)')}</li>
                   </ul>
                   {can('marketing') && (
-                    <div className="mt-4 flex items-center justify-between border-t border-line pt-3">
+                    <div className="mt-2.5 flex items-center justify-between border-t border-line pt-2 sm:mt-4 sm:pt-3">
                       <Switch checked={p.isActive} onChange={() => toggle.mutate(p)} label={t('Actif', 'Active')} />
                       <div className="flex">
                         <Button size="icon" variant="ghost" icon={Pencil} aria-label={t('Modifier', 'Edit')} onClick={() => setDraft({ id: p.id, code: p.code, type: p.type, value: p.value, description: p.description ?? {}, minSubtotalCents: p.minSubtotalCents, startsAt: toLocal(p.startsAt), endsAt: toLocal(p.endsAt), maxUses: p.maxUses?.toString() ?? '', maxUsesPerUser: p.maxUsesPerUser?.toString() ?? '', firstOrderOnly: p.firstOrderOnly, isActive: p.isActive })} />

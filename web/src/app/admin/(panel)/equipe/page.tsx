@@ -66,13 +66,13 @@ export default function TeamPage() {
     <>
       <PageHeader title={t('Équipe', 'Team')} description={t('Invitez vos collaboratrices et choisissez ce que chacune peut faire. Une administratrice a tous les droits.', 'Invite teammates and choose what each can do. Administrators have every right.')} actions={<Button icon={UserPlus} onClick={() => setInvite({ email: '', firstName: '', lastName: '', role: 'STAFF', permissions: ['orders', 'agenda'] })}>{t('Inviter', 'Invite')}</Button>} />
       {isError ? <ErrorState onRetry={() => refetch()} /> : isLoading ? <SkeletonCards count={3} /> : !data?.length ? <div className="card"><EmptyState icon={Users} title={t('Personne pour le moment', 'Nobody yet')} /></div> : (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-2.5 sm:grid-cols-2 sm:gap-4 xl:grid-cols-3">
           {data.map((m, i) => {
             const name = `${m.firstName ?? ''} ${m.lastName ?? ''}`.trim() || m.email;
             return (
-              <motion.div key={m.id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 10) * 0.04 }} whileHover={{ y: -3 }} className={cx('card flex flex-col gap-4 p-5', !m.active && 'opacity-60')}>
+              <motion.div key={m.id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 10) * 0.04 }} whileHover={{ y: -3 }} className={cx('card flex flex-col gap-2 p-3 sm:gap-4 sm:p-5', !m.active && 'opacity-60')}>
                 <div className="flex items-center gap-3">
-                  <Avatar name={name} className="h-12 w-12" />
+                  <Avatar name={name} className="h-10 w-10 sm:h-12 sm:w-12" />
                   <div className="min-w-0 flex-1"><h3 className="truncate font-medium">{name}{m.id === user?.id && <span className="ml-1 text-xs text-muted">({t('vous', 'you')})</span>}</h3><p className="truncate text-xs text-muted">{m.email}</p></div>
                 </div>
                 <div className="flex flex-wrap gap-1.5">

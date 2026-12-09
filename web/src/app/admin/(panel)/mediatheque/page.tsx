@@ -82,6 +82,7 @@ export default function MediaPage() {
   const [open, setOpen] = useState<string | null>(null);
   const [drag, setDrag] = useState(false);
   const [failures, setFailures] = useState(0);
+  const [batch, setBatch] = useState<{ done: number; total: number } | null>(null);
   const q = useDebounce(search);
 
   const params = { folder: folder || undefined, q: q || undefined, missingAlt: missing || undefined, page, pageSize: 40 };
@@ -93,9 +94,10 @@ export default function MediaPage() {
       const form = new FormData();
       files.forEach((f) => form.append('files', f));
       if (folder) form.append('folder', folder);
-      return api.upload<Item[]>('/admin/media', form);
+      return api.upload<Item[]>('/admin/media', form, { onProgress: (done, total) => setBatch({ done, total }) });
     },
     onSuccess: (items) => { toast.success(t(`${items.length} photo(s) ajoutée(s)`, `${items.length} photo(s) added`)); qc.invalidateQueries({ queryKey: ['media'] }); },
+    onSettled: () => setBatch(null),
     onError: (e) => { toast.error(errorMessage(e)); setFailures((n) => n + 1); },
   });
   const pick = (files: FileList | File[] | null) => {
@@ -109,7 +111,7 @@ export default function MediaPage() {
       <PageHeader
         title={t('Studio photo', 'Photo studio')}
         description={t('Toutes vos images : cadres, recadrage, filtres, détourage et textes alternatifs.', 'All your images: frames, crop, filters, background removal and alt texts.')}
-        actions={<Button icon={UploadCloud} loading={upload.isPending} onClick={() => fileRef.current?.click()}>{t('Envoyer des photos', 'Upload photos')}</Button>}
+        actions={<Button icon={UploadCloud} loading={upload.isPending} onClick={() => fileRef.current?.click()}>{upload.isPending ? (batch ? t(`Envoi ${Math.min(batch.done + 1, batch.total)}/${batch.total}…`, `Uploading ${Math.min(batch.done + 1, batch.total)}/${batch.total}…`) : t('Envoi en cours…', 'Uploading…')) : t('Envoyer des photos', 'Upload photos')}</Button>}
       />
       <input ref={fileRef} type="file" accept="image/*" multiple hidden onChange={(e) => { pick(e.target.files); e.target.value = ''; }} />
       <StorageCheck auto={failures} />

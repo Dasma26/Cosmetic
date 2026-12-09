@@ -31,6 +31,9 @@ export interface VideoChunkInput {
 @Injectable()
 export class VideoUploadService {
   private readonly logger = new Logger(VideoUploadService.name);
+  /** Envois en cours d'assemblage : un seul assemblage par vidéo, même si les morceaux arrivent en parallèle */
+  private readonly assembling = new Set<string>();
+  private lastCleanup = 0;
 
   constructor(private readonly storage: StorageService) {}
 
@@ -42,45 +45,69 @@ export class VideoUploadService {
     const expectedTotal = Math.ceil(input.size / VIDEO_CHUNK_MAX_BYTES);
     if (input.total !== expectedTotal || input.index >= input.total) throw new BadRequestException('Découpage de la vidéo incohérent, recommencez l’envoi');
     if (chunk.size > VIDEO_CHUNK_MAX_BYTES) throw new BadRequestException('Morceau de vidéo trop volumineux');
+    if (!/^[\w-]{8,64}$/.test(input.uploadId)) throw new BadRequestException('Identifiant d’envoi invalide');
 
     void this.cleanupStale();
     const dir = join(TMP_ROOT, tenantId.replace(/[^\w-]/g, ''), input.uploadId);
     await fs.mkdir(dir, { recursive: true });
-    await fs.writeFile(join(dir, String(input.index)), chunk.buffer);
+    // Écriture atomique : un morceau n'est « reçu » que s'il est complet (le client en envoie plusieurs à la fois)
+    const part = join(dir, String(input.index));
+    await fs.writeFile(`${part}.tmp`, chunk.buffer);
+    await fs.rename(`${part}.tmp`, part);
 
     const parts = (await fs.readdir(dir)).filter((f) => /^\d+$/.test(f));
     if (parts.length < input.total) return { done: false as const, received: parts.length, total: input.total };
 
+    const lock = `${tenantId}/${input.uploadId}`;
+    if (this.assembling.has(lock)) return { done: false as const, received: parts.length, total: input.total };
+    this.assembling.add(lock);
+    let keepParts = false;
     try {
-      const buffers: Buffer[] = [];
-      for (let i = 0; i < input.total; i++) buffers.push(await fs.readFile(join(dir, String(i))));
-      const file = Buffer.concat(buffers);
-      if (file.length !== input.size) throw new BadRequestException('Vidéo incomplète, recommencez l’envoi');
-      if (!this.looksLikeVideo(file, ext)) throw new BadRequestException('Ce fichier ne semble pas être une vidéo valide');
+      // Assemblage sur disque, morceau par morceau : la mémoire reste constante (4 Mo) quelle que soit la vidéo
+      const assembled = join(dir, 'assembled.bin');
+      const out = await fs.open(assembled, 'w');
+      let length = 0;
+      let head: Buffer | undefined;
+      try {
+        for (let i = 0; i < input.total; i++) {
+          const buf = await fs.readFile(join(dir, String(i)));
+          if (i === 0) head = buf.subarray(0, 16);
+          await out.write(buf);
+          length += buf.length;
+        }
+      } finally {
+        await out.close();
+      }
+      if (length !== input.size) throw new BadRequestException('Vidéo incomplète, recommencez l’envoi');
+      if (!head || !this.looksLikeVideo(head, ext)) throw new BadRequestException('Ce fichier ne semble pas être une vidéo valide');
 
       const key = `${tenantId}/videos/${input.uploadId}.${ext}`;
       let url: string;
       try {
-        url = await this.storage.put(key, file, input.mimeType);
+        url = await this.storage.putFile(key, assembled, length, input.mimeType);
       } catch (e) {
+        keepParts = true; // on garde les morceaux : le client peut relancer le dernier envoi sans tout renvoyer
         this.logger.error(`Envoi de la vidéo vers le stockage impossible : ${(e as Error).message}`);
         throw new ServiceUnavailableException(this.storage.explain(e));
       }
-      return { done: true as const, url, key, mimeType: input.mimeType, sizeBytes: file.length, name: input.name };
+      return { done: true as const, url, key, mimeType: input.mimeType, sizeBytes: length, name: input.name };
     } finally {
-      await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
+      this.assembling.delete(lock);
+      if (!keepParts) await fs.rm(dir, { recursive: true, force: true }).catch(() => undefined);
     }
   }
 
   /** Vérifie la signature du fichier (pas seulement l'extension annoncée par le navigateur) */
-  private looksLikeVideo(file: Buffer, ext: string): boolean {
-    if (file.length < 12) return false;
-    if (ext === 'webm') return file.readUInt32BE(0) === 0x1a45dfa3;
-    return file.toString('ascii', 4, 8) === 'ftyp';
+  private looksLikeVideo(head: Buffer, ext: string): boolean {
+    if (head.length < 12) return false;
+    if (ext === 'webm') return head.readUInt32BE(0) === 0x1a45dfa3;
+    return head.toString('ascii', 4, 8) === 'ftyp';
   }
 
-  /** Supprime les envois abandonnés (onglet fermé en cours de route) */
+  /** Supprime les envois abandonnés (onglet fermé en cours de route) — au plus une fois toutes les 10 minutes */
   private async cleanupStale() {
+    if (Date.now() - this.lastCleanup < 10 * 60 * 1000) return;
+    this.lastCleanup = Date.now();
     try {
       const tenants = await fs.readdir(TMP_ROOT);
       for (const t of tenants) {

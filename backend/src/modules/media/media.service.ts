@@ -13,6 +13,8 @@ import { presentMedia, StoredVariant } from './media.presenter';
 import { StorageService } from './storage.service';
 
 const MAX_BYTES = 20 * 1024 * 1024;
+/** Attente maximale de la file d'attente avant de traiter la photo directement */
+const QUEUE_WAIT_MS = 2500;
 
 @Injectable()
 export class MediaService {
@@ -75,7 +77,7 @@ export class MediaService {
       // d'une éventuelle erreur est connue. Gros lots : file d'attente, avec repli immédiat si Redis est indisponible.
       const inline = opts.sync || files.length <= 4;
       if (inline) {
-        await this.processSafely(media.id);
+        await this.processSafely(media.id, normalized.buffer);
         results.push(this.present(await this.prisma.media.findUniqueOrThrow({ where: { id: media.id } })));
       } else {
         results.push(this.present(await this.enqueueOrProcess(media.id, media)));
@@ -85,19 +87,31 @@ export class MediaService {
   }
 
   /** Traitement immédiat : une erreur de traitement ne perd pas la photo (statut FAILED, relançable) */
-  private async processSafely(mediaId: string) {
+  private async processSafely(mediaId: string, source?: Buffer) {
     try {
-      await this.process(mediaId);
+      await this.process(mediaId, source);
     } catch (e) {
       this.logger.error(`Traitement immédiat de ${mediaId} échoué : ${(e as Error).message}`);
       throw new ServiceUnavailableException(`La photo a été reçue mais n'a pas pu être traitée : ${(e as Error).message}`);
     }
   }
 
-  /** File d'attente si disponible, sinon traitement dans la requête */
+  /**
+   * File d'attente si disponible, sinon traitement dans la requête.
+   * Sans Redis, `queue.add` réessaie la connexion de longues secondes avant d'échouer : on n'attend donc
+   * la file que 2,5 s au plus, puis on traite directement (chaque photo ne paie plus ce délai).
+   */
   private async enqueueOrProcess<T extends { id: string }>(mediaId: string, media: T): Promise<T> {
     try {
-      await this.queue.add('process', { mediaId }, DEFAULT_JOB_OPTIONS);
+      let timer: NodeJS.Timeout | undefined;
+      const timeout = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => reject(new Error('Redis ne répond pas')), QUEUE_WAIT_MS);
+      });
+      try {
+        await Promise.race([this.queue.add('process', { mediaId }, DEFAULT_JOB_OPTIONS), timeout]);
+      } finally {
+        clearTimeout(timer);
+      }
       return media;
     } catch (e) {
       this.logger.warn(`File « media » indisponible (${(e as Error).message}) : traitement immédiat`);
@@ -113,22 +127,25 @@ export class MediaService {
 
   // ─── Traitement (exécuté par la file media) ────────────────────────────────
 
-  async process(mediaId: string) {
+  /** `knownOriginal` : l'original qui vient d'être reçu, déjà en mémoire (évite de le retélécharger du stockage) */
+  async process(mediaId: string, knownOriginal?: Buffer) {
     const media = await this.prisma.media.findUnique({ where: { id: mediaId } });
     if (!media) return;
     const edits = (media.edits ?? {}) as MediaEdits & { cutoutKey?: string };
     try {
-      const source = await this.storage.get(edits.cutoutKey ?? media.originalKey);
+      const source = knownOriginal && !edits.cutoutKey ? knownOriginal : await this.storage.get(edits.cutoutKey ?? media.originalKey);
       const watermark = edits.watermark ? await this.loadWatermark(media.tenantId) : null;
       const variants = await this.images.renderVariants(source, edits, { x: media.focalX, y: media.focalY }, watermark);
 
       const version = Date.now().toString(36);
-      const stored: StoredVariant[] = [];
-      for (const v of variants) {
-        const key = `${media.tenantId}/media/${media.id}/${version}-${v.size}.${v.format === 'jpeg' ? 'jpg' : v.format}`;
-        const url = await this.storage.put(key, v.buffer, `image/${v.format}`);
-        stored.push({ size: v.size, format: v.format, key, url, width: v.width, height: v.height });
-      }
+      // Envois vers le stockage en parallèle (9 fichiers par photo) au lieu d'un par un
+      const stored: StoredVariant[] = await Promise.all(
+        variants.map(async (v) => {
+          const key = `${media.tenantId}/media/${media.id}/${version}-${v.size}.${v.format === 'jpeg' ? 'jpg' : v.format}`;
+          const url = await this.storage.put(key, v.buffer, `image/${v.format}`);
+          return { size: v.size, format: v.format, key, url, width: v.width, height: v.height };
+        }),
+      );
       const previous = (media.variants as unknown as StoredVariant[]) ?? [];
       await this.prisma.media.update({ where: { id: mediaId }, data: { variants: stored as unknown as Prisma.InputJsonValue, status: 'READY' } });
       await Promise.all(previous.map((p) => this.storage.delete(p.key)));

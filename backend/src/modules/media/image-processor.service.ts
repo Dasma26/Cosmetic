@@ -49,37 +49,50 @@ const FILTERS: Record<string, (img: sharp.Sharp) => sharp.Sharp> = {
   vivid: (img) => img.modulate({ saturation: 1.18 }),
 };
 
+/** Côté maximal de l'original conservé (les versions publiées vont jusqu'à 1920 px) */
+const ORIGINAL_MAX_SIDE = 3000;
+
 export const ACCEPTED_MIME = ['image/jpeg', 'image/png', 'image/webp', 'image/avif', 'image/heic', 'image/heif', 'image/gif'];
 
 @Injectable()
 export class ImageProcessorService {
   /**
    * Original conservé pour l'édition non destructive :
-   * orientation corrigée, métadonnées supprimées (GPS inclus), limité à 4000 px.
+   * orientation corrigée, métadonnées supprimées (GPS inclus), limité à 3000 px.
+   * Un seul décodage et un seul encodage (JPEG standard : le mode mozjpeg coûtait ~3× plus de temps
+   * pour un gain de poids négligeable ; la version publiée sur le site est de toute façon recompressée).
    */
   async normalizeOriginal(input: Buffer) {
     const img = sharp(input, { failOn: 'error' }).rotate();
     const meta = await img.metadata();
     const hasAlpha = !!meta.hasAlpha;
-    const pipeline = img.resize({ width: 4000, height: 4000, fit: 'inside', withoutEnlargement: true });
-    const buffer = hasAlpha ? await pipeline.png({ compressionLevel: 9 }).toBuffer() : await pipeline.jpeg({ quality: 92, mozjpeg: true }).toBuffer();
-    const out = await sharp(buffer).metadata();
+    const pipeline = img.resize({ width: ORIGINAL_MAX_SIDE, height: ORIGINAL_MAX_SIDE, fit: 'inside', withoutEnlargement: true });
+    const { data, info } = hasAlpha ? await pipeline.png({ compressionLevel: 6 }).toBuffer({ resolveWithObject: true }) : await pipeline.jpeg({ quality: 90 }).toBuffer({ resolveWithObject: true });
     return {
-      buffer,
-      width: out.width ?? 0,
-      height: out.height ?? 0,
+      buffer: data,
+      width: info.width,
+      height: info.height,
       mimeType: hasAlpha ? 'image/png' : 'image/jpeg',
       ext: hasAlpha ? 'png' : 'jpg',
     };
   }
 
-  /** Applique les retouches puis génère toutes les tailles en WebP/AVIF (+ JPEG pour les e-mails). */
+  /**
+   * Applique les retouches puis génère toutes les tailles en WebP/AVIF (+ JPEG pour les e-mails).
+   * L'image n'est décodée qu'UNE fois : on la réduit à la plus grande taille utile (1920 px) en pixels bruts,
+   * et toutes les tailles en sont dérivées. Avant, chaque format de chaque taille décodait de nouveau
+   * l'original (≈10 décodages d'une photo de 12 Mpx), ce qui écrasait le petit serveur gratuit.
+   */
   async renderVariants(original: Buffer, edits: MediaEdits, focal: { x: number; y: number }, watermark?: Buffer | null): Promise<Variant[]> {
     let base = await this.applyEdits(original, edits, focal);
     if (edits.watermark && watermark) base = await this.applyWatermark(base, watermark);
 
     const meta = await sharp(base).metadata();
     const srcWidth = meta.width ?? 0;
+    const maxWidth = Math.max(1, Math.min(SIZES[SIZES.length - 1].width, srcWidth || SIZES[SIZES.length - 1].width));
+    const { data, info } = await sharp(base).resize({ width: maxWidth, withoutEnlargement: true }).raw().toBuffer({ resolveWithObject: true });
+    const fromRaw = () => sharp(data, { raw: { width: info.width, height: info.height, channels: info.channels } });
+
     const variants: Variant[] = [];
     let nativeDone = false;
     for (const { size, width } of SIZES) {
@@ -89,16 +102,20 @@ export class ImageProcessorService {
         if (nativeDone || srcWidth < 850) continue;
         nativeDone = true;
       }
-      const resized = sharp(base).resize({ width, withoutEnlargement: true });
-      const webp = await resized.clone().webp({ quality: 80, effort: 3 }).toBuffer({ resolveWithObject: true });
+      const resized = fromRaw().resize({ width: Math.min(width, info.width), withoutEnlargement: true });
+      const webp = await resized.clone().webp({ quality: 80, effort: 2 }).toBuffer({ resolveWithObject: true });
       variants.push({ size, format: 'webp', buffer: webp.data, width: webp.info.width, height: webp.info.height });
-      const avif = await resized.clone().avif({ quality: 55, effort: 2 }).toBuffer({ resolveWithObject: true });
-      variants.push({ size, format: 'avif', buffer: avif.data, width: avif.info.width, height: avif.info.height });
+      // AVIF : le format le plus lent à encoder. Pas en 1920 px (le WebP sert de repli, sans perte visible) ;
+      // les autres tailles gardent l'AVIF, encodé à un effort réduit.
+      if (size !== 'xl') {
+        const avif = await resized.clone().avif({ quality: 55, effort: 1 }).toBuffer({ resolveWithObject: true });
+        variants.push({ size, format: 'avif', buffer: avif.data, width: avif.info.width, height: avif.info.height });
+      }
       if (size === 'md' || size === 'sm') {
         const jpeg = await resized
           .clone()
           .flatten({ background: edits.background ?? '#ffffff' })
-          .jpeg({ quality: 82, mozjpeg: true })
+          .jpeg({ quality: 82 })
           .toBuffer({ resolveWithObject: true });
         variants.push({ size, format: 'jpeg', buffer: jpeg.data, width: jpeg.info.width, height: jpeg.info.height });
       }
@@ -106,7 +123,13 @@ export class ImageProcessorService {
     return variants;
   }
 
+  /** Vrai si aucune retouche n'est demandée : l'original sert alors directement de base (zéro ré-encodage) */
+  private hasNoEdits(e: MediaEdits): boolean {
+    return !e.crop && !e.ratio && !e.rotate && !e.flip && !e.brightness && !e.contrast && !e.saturation && !e.background && (!e.filter || e.filter === 'none');
+  }
+
   private async applyEdits(original: Buffer, e: MediaEdits, focal: { x: number; y: number }): Promise<Buffer> {
+    if (this.hasNoEdits(e)) return original;
     let img = sharp(original);
     if (e.rotate) img = img.rotate(e.rotate, { background: e.background ?? '#ffffff' });
     if (e.flip) img = img.flop();

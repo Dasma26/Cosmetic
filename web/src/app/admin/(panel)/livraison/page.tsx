@@ -205,11 +205,11 @@ function CarriersPanel() {
       {isError ? <ErrorState onRetry={() => refetch()} /> : isLoading ? <SkeletonCards count={3} /> : !data?.length ? (
         <div className="card"><EmptyState icon={Truck} title={t('Aucun transporteur', 'No carriers')} text={t('Ajoutez La Poste, Mondial Relay, Chronopost… avec leur lien de suivi.', 'Add your carriers with their tracking link.')} /></div>
       ) : (
-        <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        <div className="grid gap-2.5 sm:grid-cols-2 sm:gap-4 xl:grid-cols-3">
           {data.map((c, i) => (
-            <motion.div key={c.id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 10) * 0.04 }} whileHover={{ y: -3 }} className={cx('card flex flex-col gap-3 p-5', !c.isActive && 'opacity-60')}>
+            <motion.div key={c.id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 10) * 0.04 }} whileHover={{ y: -3 }} className={cx('card flex flex-col gap-2 p-3 sm:gap-3 sm:p-5', !c.isActive && 'opacity-60')}>
               <div className="flex items-center gap-3">
-                <span className="grid h-11 w-11 shrink-0 place-items-center overflow-hidden rounded-2xl bg-primary/10 text-primary">{/* eslint-disable-next-line @next/next/no-img-element */}{c.logoUrl ? <img src={c.logoUrl} alt="" className="h-full w-full object-contain" /> : <Truck className="h-5 w-5" />}</span>
+                <span className="grid h-9 w-9 shrink-0 place-items-center overflow-hidden rounded-xl bg-primary/10 text-primary sm:h-11 sm:w-11 sm:rounded-2xl">{/* eslint-disable-next-line @next/next/no-img-element */}{c.logoUrl ? <img src={c.logoUrl} alt="" className="h-full w-full object-contain" /> : <Truck className="h-5 w-5" />}</span>
                 <div className="min-w-0 flex-1"><h3 className="truncate font-medium">{c.name}</h3><p className="text-xs text-muted">{c.code}</p></div>
                 <Switch checked={c.isActive} onChange={() => toggle.mutate(c)} />
               </div>

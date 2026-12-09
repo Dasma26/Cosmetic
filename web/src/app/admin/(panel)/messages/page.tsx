@@ -12,7 +12,7 @@ import type { Paged } from '@/lib/types';
 import { Avatar } from '@/components/brand/brand';
 import { Button, btnClass } from '@/components/ui/button';
 import { EmptyState, ErrorState, SkeletonCards } from '@/components/ui/feedback';
-import { PageHeader, Pagination, SearchInput, Tabs } from '@/components/ui/layout-bits';
+import { FilterBar, PageHeader, Pagination, Tabs } from '@/components/ui/layout-bits';
 import { useConfirm } from '@/components/ui/overlay';
 import { useToast } from '@/components/ui/toast';
 
@@ -41,21 +41,21 @@ export default function MessagesPage() {
     <>
       <PageHeader title={t('Messages', 'Messages')} description={t('Messages reçus depuis le formulaire de contact du site.', 'Messages received from the site contact form.')} />
       <Tabs value={tab} onChange={(k) => { setTab(k); setPage(1); setOpenId(null); }} tabs={[{ key: 'NEW', label: t('Nouveaux', 'New'), count: data?.unread }, { key: 'READ', label: t('Lus', 'Read') }, { key: 'ARCHIVED', label: t('Archivés', 'Archived') }]} />
-      <div className="my-4"><SearchInput className="w-full sm:max-w-sm" value={search} onChange={(v) => { setSearch(v); setPage(1); }} /></div>
+      <FilterBar search={search} onSearch={(v) => { setSearch(v); setPage(1); }} />
       {isError ? <ErrorState onRetry={() => refetch()} /> : isLoading ? <SkeletonCards count={3} className="!grid-cols-1" /> : !data?.items.length ? (
         <div className="card"><EmptyState icon={Inbox} title={t('Aucun message', 'No messages')} /></div>
       ) : (
         <>
-          <div className="space-y-3">
+          <div className="space-y-2 sm:space-y-3">
             {data.items.map((m, i) => {
               const open = openId === m.id;
               return (
                 <motion.article key={m.id} layout initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 8) * 0.03 }} className={cx('card overflow-hidden', m.status === 'NEW' && 'ring-1 ring-primary/30')}>
-                  <button type="button" className="flex w-full items-center gap-3 p-4 text-left" onClick={() => { setOpenId(open ? null : m.id); if (!open && m.status === 'NEW') setStatus.mutate({ id: m.id, status: 'READ' }); }}>
-                    <Avatar name={m.name} className="h-10 w-10 text-sm" />
+                  <button type="button" className="flex w-full items-center gap-3 px-3 py-2.5 text-left sm:p-4" onClick={() => { setOpenId(open ? null : m.id); if (!open && m.status === 'NEW') setStatus.mutate({ id: m.id, status: 'READ' }); }}>
+                    <Avatar name={m.name} className="h-9 w-9 text-sm sm:h-10 sm:w-10" />
                     <span className="min-w-0 flex-1">
-                      <span className="flex items-center gap-2"><span className={cx('truncate', m.status === 'NEW' ? 'font-semibold' : 'font-medium')}>{m.name}</span>{m.status === 'NEW' && <span className="h-2 w-2 rounded-full bg-primary" />}</span>
-                      <span className="block truncate text-sm text-muted">{m.subject ? `${m.subject} — ` : ''}{m.message}</span>
+                      <span className="flex items-center gap-2"><span className={cx('truncate', m.status === 'NEW' ? 'font-semibold' : 'font-medium')}>{m.name}</span>{m.status === 'NEW' && <span className="h-2 w-2 rounded-full bg-primary" />}<span className="ml-auto shrink-0 text-[11px] font-normal text-muted sm:hidden">{relative(m.createdAt)}</span></span>
+                      <span className="block truncate text-[13px] text-muted sm:text-sm">{m.subject ? `${m.subject} — ` : ''}{m.message}</span>
                     </span>
                     <span className="hidden shrink-0 text-xs text-muted sm:block">{relative(m.createdAt)}</span>
                     <ChevronDown className={cx('h-5 w-5 shrink-0 text-muted transition', open && 'rotate-180')} />

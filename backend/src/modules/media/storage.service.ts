@@ -1,7 +1,7 @@
 import { DeleteObjectCommand, GetObjectCommand, PutObjectCommand, S3Client } from '@aws-sdk/client-s3';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { promises as fs } from 'fs';
+import { createReadStream, promises as fs } from 'fs';
 import { dirname, join, normalize } from 'path';
 
 /**
@@ -56,6 +56,23 @@ export class StorageService {
       const path = this.localPath(key);
       await fs.mkdir(dirname(path), { recursive: true });
       await fs.writeFile(path, body);
+    }
+    return this.publicUrl(key);
+  }
+
+  /**
+   * Envoie un fichier du disque vers le stockage SANS le charger en mémoire (vidéos jusqu'à 100 Mo :
+   * le petit serveur gratuit n'a que 512 Mo de RAM).
+   */
+  async putFile(key: string, filePath: string, size: number, contentType: string): Promise<string> {
+    if (this.driver === 's3') {
+      await this.s3!.send(
+        new PutObjectCommand({ Bucket: this.bucket, Key: key, Body: createReadStream(filePath), ContentLength: size, ContentType: contentType, CacheControl: 'public, max-age=31536000, immutable' }),
+      );
+    } else {
+      const path = this.localPath(key);
+      await fs.mkdir(dirname(path), { recursive: true });
+      await fs.copyFile(filePath, path);
     }
     return this.publicUrl(key);
   }

@@ -14,7 +14,8 @@ import { Thumb } from '@/components/admin/bits';
 import { Button, btnClass } from '@/components/ui/button';
 import { DataTable, type Column } from '@/components/ui/data-table';
 import { Badge, EmptyState, ErrorState } from '@/components/ui/feedback';
-import { PageHeader, Pagination, SearchInput, Tabs } from '@/components/ui/layout-bits';
+import { ExportButtons } from '@/components/ui/export-buttons';
+import { FilterBar, PageHeader, Pagination, Tabs } from '@/components/ui/layout-bits';
 import { useConfirm } from '@/components/ui/overlay';
 import { useToast } from '@/components/ui/toast';
 
@@ -68,8 +69,8 @@ export default function ProductsPage() {
         </span>
       </span>
     ) },
-    { key: 'status', header: t('Statut', 'Status'), cell: (p) => statusBadge(p.status) },
-    { key: 'price', header: t('Prix', 'Price'), cell: (p) => <span>{p.priceFrom ? `${t('dès', 'from')} ` : ''}{money(p.priceCents)}</span> },
+    { key: 'status', header: t('Statut', 'Status'), corner: true, cell: (p) => statusBadge(p.status) },
+    { key: 'price', header: t('Prix', 'Price'), highlight: true, cell: (p) => <span>{p.priceFrom ? `${t('dès', 'from')} ` : ''}{money(p.priceCents)}</span> },
     { key: 'stock', header: 'Stock', cell: (p) => (p.inStock ? <span className={p.lowStock ? 'inline-flex items-center gap-1 text-warn' : ''}>{p.lowStock && <AlertTriangle className="h-3.5 w-3.5" />}{p.stock}</span> : <Badge tone="danger">{t('Rupture', 'Out')}</Badge>) },
     { key: 'rating', header: t('Avis', 'Reviews'), hideOnMobile: true, cell: (p) => (p.reviewCount ? <span className="inline-flex items-center gap-1"><Star className="h-3.5 w-3.5 fill-warn text-warn" />{p.averageRating} <span className="text-muted">({p.reviewCount})</span></span> : <span className="text-muted">—</span>) },
     { key: 'sold', header: t('Ventes', 'Sold'), hideOnMobile: true, align: 'right', cell: (p) => p.soldCount },
@@ -98,7 +99,7 @@ export default function ProductsPage() {
           { key: 'low', label: t('Stock faible', 'Low stock'), icon: AlertTriangle },
         ]}
       />
-      <div className="my-4"><SearchInput className="w-full sm:max-w-sm" value={search} onChange={(v) => { setSearch(v); setPage(1); }} placeholder={t('Nom, SKU…', 'Name, SKU…')} /></div>
+      <FilterBar search={search} onSearch={(v) => { setSearch(v); setPage(1); }} placeholder={t('Nom, SKU…', 'Name, SKU…')} actions={<ExportButtons path="/admin/products/export" filename="catalogue-stocks" query={{ q: q || undefined, ...(tab === 'low' ? { lowStock: true } : tab !== 'all' ? { status: tab } : {}) }} />} />
       {sel.size > 0 && (
         <div className="card-soft mb-4 flex flex-wrap items-center justify-between gap-3 p-3">
           <span className="text-sm font-medium">{sel.size} {t('sélectionné(s)', 'selected')}</span>

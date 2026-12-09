@@ -1,4 +1,4 @@
-import { compressFormImages } from './compress-image';
+import { compressFormImages, splitFormByWeight } from './compress-image';
 import type { AuthPayload } from './types';
 
 /**
@@ -230,7 +230,24 @@ export const api = {
   put: <T>(path: string, body?: unknown) => call<T>('PUT', path, { body: body ?? {} }),
   patch: <T>(path: string, body?: unknown) => call<T>('PATCH', path, { body: body ?? {} }),
   del: <T>(path: string, query?: Record<string, unknown>) => call<T>('DELETE', path, { query }),
-  upload: async <T>(path: string, form: FormData) => call<T>('POST', path, { form: await compressFormImages(form) }),
+  /**
+   * Envoi de fichiers : photos réduites côté navigateur, puis réparties en requêtes de moins de 4 Mo.
+   * Quand plusieurs requêtes sont nécessaires, les réponses (listes) sont fusionnées dans l'ordre ;
+   * `onProgress(faites, total)` permet d'afficher « Envoi 2/3 ».
+   */
+  upload: async <T>(path: string, form: FormData, opts?: { onProgress?: (done: number, total: number) => void }): Promise<T> => {
+    const groups = splitFormByWeight(await compressFormImages(form));
+    if (groups.length === 1) return call<T>('POST', path, { form: groups[0] });
+    const merged: unknown[] = [];
+    for (let i = 0; i < groups.length; i++) {
+      opts?.onProgress?.(i, groups.length);
+      const res = await call<unknown>('POST', path, { form: groups[i] });
+      if (Array.isArray(res)) merged.push(...res);
+      else merged.push(res);
+    }
+    opts?.onProgress?.(groups.length, groups.length);
+    return merged as T;
+  },
 };
 
 /** Télécharge un fichier protégé (facture PDF, export…) avec le jeton d'accès. */

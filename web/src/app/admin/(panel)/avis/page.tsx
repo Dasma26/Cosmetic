@@ -56,9 +56,9 @@ export default function ReviewsPage() {
           <div className="card"><EmptyState icon={Star} title={t('Aucun avis ici', 'No reviews here')} /></div>
         ) : (
           <>
-            <div className="grid gap-4 lg:grid-cols-2">
+            <div className="grid gap-2.5 sm:gap-4 lg:grid-cols-2">
               {data.items.map((r, i) => (
-                <motion.article key={r.id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 8) * 0.04 }} className="card flex flex-col gap-3 p-5">
+                <motion.article key={r.id} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: Math.min(i, 8) * 0.04 }} className="card flex flex-col gap-2 p-3 sm:gap-3 sm:p-5">
                   <header className="flex items-start justify-between gap-3">
                     <div className="min-w-0">
                       <div className="flex items-center gap-0.5" aria-label={`${r.rating}/5`}>{Array.from({ length: 5 }).map((_, n) => <Star key={n} className={n < r.rating ? 'h-4 w-4 fill-warn text-warn' : 'h-4 w-4 text-line'} />)}</div>
@@ -66,11 +66,11 @@ export default function ReviewsPage() {
                     </div>
                     <span className="shrink-0 text-xs text-muted">{date(r.createdAt)}</span>
                   </header>
-                  <p className="text-sm leading-relaxed">{r.body}</p>
+                  <p className="text-[13px] leading-relaxed sm:text-sm">{r.body}</p>
                   {!!r.mediaUrls?.length && (
                     <div className="flex flex-wrap gap-2">
                       {r.mediaUrls.map((u) => (
-                        <div key={u} className="group relative h-20 w-20 overflow-hidden rounded-xl border border-line">
+                        <div key={u} className="group relative h-16 w-16 overflow-hidden rounded-xl border border-line sm:h-20 sm:w-20">
                           {/* eslint-disable-next-line @next/next/no-img-element */}
                           <button type="button" onClick={() => setZoom(u)} className="h-full w-full"><img src={u} alt="" className="h-full w-full object-cover transition group-hover:scale-105" loading="lazy" /></button>
                           <button type="button" aria-label={t('Retirer cette photo', 'Remove this photo')} title={t('Retirer cette photo', 'Remove this photo')} onClick={async () => { if (await confirm({ title: t('Retirer cette photo ?', 'Remove this photo?'), message: t('Le texte de l’avis est conservé.', 'The review text is kept.'), danger: true })) moderate.mutate({ id: r.id, status: r.status, mediaUrls: r.mediaUrls!.filter((x) => x !== u) }); }} className="absolute right-1 top-1 rounded-full bg-black/60 p-0.5 text-white opacity-100 transition sm:opacity-0 sm:group-hover:opacity-100"><XCircle className="h-4 w-4" /></button>
@@ -79,7 +79,7 @@ export default function ReviewsPage() {
                     </div>
                   )}
                   {r.reply && <p className="rounded-2xl bg-primary/8 p-3 text-sm"><span className="mb-0.5 block text-xs font-semibold uppercase text-primary">{t('Votre réponse', 'Your reply')}</span>{r.reply}</p>}
-                  <footer className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-line pt-3">
+                  <footer className="mt-auto flex flex-wrap items-center justify-between gap-2 border-t border-line pt-2 sm:pt-3">
                     <div className="min-w-0 text-xs text-muted">
                       <p className="flex items-center gap-1.5">{r.user.firstName} {r.user.lastName?.[0]}. {r.verifiedPurchase && <Badge tone="success"><BadgeCheck className="mr-1 inline h-3 w-3" />{t('Achat vérifié', 'Verified')}</Badge>}</p>
                       <Link href={`/admin/produits/${r.product.id}`} className="truncate text-primary hover:underline">{L(r.product.name)}</Link>

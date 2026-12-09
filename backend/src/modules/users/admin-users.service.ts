@@ -1,7 +1,8 @@
 import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
 import { Prisma } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
-import { paged, paginate, toCsv } from '../../common/utils';
+import { paged, paginate } from '../../common/utils';
+import { eur, frDate, type ExportSpec } from '../../common/utils/export-file';
 import { STAFF_PERMISSIONS } from '../../common/types';
 import { AuthService, toPublicUser } from '../auth/auth.service';
 import type { CustomerQuery, InviteStaffDto, UpdateStaffDto } from './users.dto';
@@ -135,22 +136,44 @@ export class AdminUsersService {
     return { ok: true };
   }
 
-  async exportCustomers(tenantId: string, q: Partial<CustomerQuery>) {
+  async exportCustomers(tenantId: string, q: Partial<CustomerQuery>): Promise<ExportSpec> {
     const users = await this.prisma.user.findMany({ where: this.customerWhere(tenantId, q), orderBy: { createdAt: 'asc' } });
     const stats = await this.orderStats(tenantId, users.map((u) => u.id));
-    return toCsv(
-      users.map((u) => ({
-        email: u.email,
-        prenom: u.firstName ?? '',
-        nom: u.lastName ?? '',
-        telephone: u.phone ?? '',
-        langue: u.locale,
-        newsletter: u.marketingConsent ? 'oui' : 'non',
-        commandes: stats.get(u.id)?.orders ?? 0,
-        depense_eur: ((stats.get(u.id)?.spentCents ?? 0) / 100).toFixed(2),
-        inscrite_le: u.createdAt.toISOString().slice(0, 10),
-      })),
-    );
+    const rows = users.map((u) => ({
+      email: u.email,
+      prenom: u.firstName ?? '',
+      nom: u.lastName ?? '',
+      telephone: u.phone ?? '',
+      langue: u.locale,
+      newsletter: u.marketingConsent ? 'oui' : 'non',
+      commandes: stats.get(u.id)?.orders ?? 0,
+      depense_eur: ((stats.get(u.id)?.spentCents ?? 0) / 100).toFixed(2),
+      inscrite_le: u.createdAt.toISOString().slice(0, 10),
+    }));
+    const totalSpent = rows.reduce((a, r) => a + Number(r.depense_eur), 0);
+    const filters = [q.marketing ? 'Abonnées à la newsletter' : '', q.withOrders ? 'Avec commandes' : '', q.q ? `Recherche « ${q.q} »` : ''].filter(Boolean);
+    return {
+      rows,
+      pdf: {
+        title: 'Clientes',
+        landscape: false,
+        subtitle: filters.length ? filters.join(' · ') : 'Toutes les clientes',
+        summary: [
+          { label: 'Clientes', value: String(rows.length) },
+          { label: 'Newsletter', value: String(rows.filter((r) => r.newsletter === 'oui').length) },
+          { label: 'Dépensé au total', value: eur(totalSpent) },
+        ],
+        columns: [
+          { key: 'nom', label: 'Cliente', w: 2.2, fmt: (_v, r) => `${r.prenom ?? ''} ${r.nom ?? ''}`.trim() || '—' },
+          { key: 'email', label: 'E-mail', w: 3 },
+          { key: 'telephone', label: 'Téléphone', w: 1.6 },
+          { key: 'newsletter', label: 'Newsletter', w: 1.1, align: 'center', fmt: (v) => (v === 'oui' ? 'Oui' : 'Non') },
+          { key: 'commandes', label: 'Cmd.', w: 0.8, align: 'right' },
+          { key: 'depense_eur', label: 'Dépensé', w: 1.2, align: 'right', fmt: (v) => eur(v) },
+          { key: 'inscrite_le', label: 'Inscrite le', w: 1.2, align: 'right', fmt: (v) => frDate(v) },
+        ],
+      },
+    };
   }
 
   // ═════════════════════════ Équipe ═════════════════════════

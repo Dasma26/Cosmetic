@@ -4,7 +4,8 @@ import { Prisma, Tenant } from '@prisma/client';
 import { DateTime } from 'luxon';
 import { PrismaService } from '../../prisma/prisma.service';
 import type { AuthUser } from '../../common/types';
-import { nextNumber, paged, paginate, t, toCsv } from '../../common/utils';
+import { nextNumber, paged, paginate, t } from '../../common/utils';
+import { eur, frDate, type ExportSpec } from '../../common/utils/export-file';
 import { NotificationsService } from '../notifications/notifications.service';
 import { StripeService } from '../payments/stripe.service';
 import { TenantsService } from '../tenants/tenants.service';
@@ -492,34 +493,62 @@ export class BookingService {
     };
   }
 
-  async exportHistoryCsv(tenantId: string, q: AppointmentHistoryQuery) {
-    const rows = await this.prisma.appointment.findMany({ where: this.historyWhere(tenantId, q, q.view ?? 'all'), include: INCLUDE, orderBy: { startAt: 'desc' }, take: 10_000 });
+  async exportHistoryCsv(tenantId: string, q: AppointmentHistoryQuery): Promise<ExportSpec> {
+    const found = await this.prisma.appointment.findMany({ where: this.historyWhere(tenantId, q, q.view ?? 'all'), include: INCLUDE, orderBy: { startAt: 'desc' }, take: 10_000 });
     const tenant = await this.tenants.getById(tenantId);
     const fmt = (d: Date | null) => (d ? DateTime.fromJSDate(d, { zone: tenant.timezone }).toFormat('dd/MM/yyyy HH:mm') : '');
-    const eur = (c: number) => (c / 100).toFixed(2).replace('.', ',');
-    return toCsv(
-      rows.map((a) => ({
-        Numero: a.number,
-        Date: fmt(a.startAt),
-        Prestation: t(a.service.name, 'fr'),
-        Cliente: a.customerName,
-        Email: a.customerEmail,
-        Telephone: a.customerPhone ?? '',
-        Statut: STATUS_FR[a.status] ?? a.status,
-        Origine: a.source,
-        'Prix (EUR)': eur(a.priceCents),
-        'Paye en ligne (EUR)': eur(a.depositPaidCents),
-        'Paye en ligne le': fmt(a.depositPaidAt),
-        'Rembourse (EUR)': eur(a.depositRefundedCents),
-        'Encaisse au salon (EUR)': eur(a.onSitePaidCents),
-        'Moyen au salon': a.onSiteMethod ? METHOD_FR[a.onSiteMethod] ?? a.onSiteMethod : '',
-        'Total encaisse (EUR)': eur(this.collectedOf(a)),
-        'Reste a payer (EUR)': eur(this.balanceOf(a)),
-        Realise_le: fmt(a.completedAt),
-        Annule_le: fmt(a.cancelledAt),
-        Motif: a.cancelReason ?? '',
-      })),
-    );
+    const eurc = (c: number) => (c / 100).toFixed(2).replace('.', ',');
+    const rows = found.map((a) => ({
+      Numero: a.number,
+      Date: fmt(a.startAt),
+      Prestation: t(a.service.name, 'fr'),
+      Cliente: a.customerName,
+      Email: a.customerEmail,
+      Telephone: a.customerPhone ?? '',
+      Statut: STATUS_FR[a.status] ?? a.status,
+      Origine: a.source,
+      'Prix (EUR)': eurc(a.priceCents),
+      'Paye en ligne (EUR)': eurc(a.depositPaidCents),
+      'Paye en ligne le': fmt(a.depositPaidAt),
+      'Rembourse (EUR)': eurc(a.depositRefundedCents),
+      'Encaisse au salon (EUR)': eurc(a.onSitePaidCents),
+      'Moyen au salon': a.onSiteMethod ? METHOD_FR[a.onSiteMethod] ?? a.onSiteMethod : '',
+      'Total encaisse (EUR)': eurc(this.collectedOf(a)),
+      'Reste a payer (EUR)': eurc(this.balanceOf(a)),
+      Realise_le: fmt(a.completedAt),
+      Annule_le: fmt(a.cancelledAt),
+      Motif: a.cancelReason ?? '',
+    }));
+    const collected = found.reduce((s, a) => s + this.collectedOf(a), 0);
+    const refunded = found.reduce((s, a) => s + a.depositRefundedCents, 0);
+    const VIEW_FR: Record<string, string> = { upcoming: 'À venir', 'to-close': 'À clôturer', done: 'Terminés', cancelled: 'Annulés' };
+    const filters = [q.view && q.view !== 'all' ? VIEW_FR[q.view] : '', q.from ? `Depuis le ${frDate(q.from, false, tenant.timezone)}` : '', q.to ? `Jusqu'au ${frDate(q.to, false, tenant.timezone)}` : '', q.q ? `Recherche « ${q.q} »` : ''].filter(Boolean);
+    const money = (v: unknown) => (String(v) === '0,00' ? '—' : `${String(v)} €`);
+    return {
+      rows,
+      pdf: {
+        title: 'Historique des rendez-vous',
+        subtitle: filters.length ? filters.join(' · ') : 'Tous les rendez-vous',
+        landscape: true,
+        summary: [
+          { label: 'Rendez-vous', value: String(found.length) },
+          { label: 'Total encaissé', value: eur(collected / 100) },
+          { label: 'Remboursé', value: eur(refunded / 100) },
+        ],
+        columns: [
+          { key: 'Date', label: 'Date', w: 1.5 },
+          { key: 'Numero', label: 'N°', w: 1.4 },
+          { key: 'Prestation', label: 'Prestation', w: 2.2 },
+          { key: 'Cliente', label: 'Cliente', w: 1.9 },
+          { key: 'Statut', label: 'Statut', w: 1.2 },
+          { key: 'Prix (EUR)', label: 'Prix', w: 1, align: 'right', fmt: money },
+          { key: 'Paye en ligne (EUR)', label: 'En ligne', w: 1, align: 'right', fmt: money },
+          { key: 'Encaisse au salon (EUR)', label: 'Au salon', w: 1, align: 'right', fmt: money },
+          { key: 'Total encaisse (EUR)', label: 'Encaissé', w: 1.1, align: 'right', fmt: money },
+          { key: 'Reste a payer (EUR)', label: 'Reste', w: 1, align: 'right', fmt: money },
+        ],
+      },
+    };
   }
 
   private historyWhere(tenantId: string, q: AppointmentHistoryQuery, view: HistoryView): Prisma.AppointmentWhereInput {

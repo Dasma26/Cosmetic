@@ -1,7 +1,9 @@
-import { Body, Controller, Delete, Get, Header, HttpCode, Param, Patch, Post, Put, Query, Res } from '@nestjs/common';
+import { Body, Controller, Delete, Get, HttpCode, Param, Patch, Post, Put, Query, Res } from '@nestjs/common';
 import { ApiTags } from '@nestjs/swagger';
 import type { Response } from 'express';
-import { CurrentUser, RequirePermission, Roles, TenantId } from '../../common/decorators';
+import type { Tenant } from '@prisma/client';
+import { CurrentTenant, CurrentUser, RequirePermission, Roles, TenantId } from '../../common/decorators';
+import { parseFormat, sendExport } from '../../common/utils/export-file';
 import { SavedAddressDto } from '../../common/dto/address.dto';
 import type { AuthUser } from '../../common/types';
 import { AccountService } from './account.service';
@@ -96,11 +98,10 @@ export class AdminCustomersController {
     return this.users.listCustomers(tenantId, q);
   }
 
+  /** Export des clientes : CSV (défaut) ou PDF (`?format=pdf`) */
   @Get('export')
-  @Header('Content-Type', 'text/csv; charset=utf-8')
-  @Header('Content-Disposition', 'attachment; filename="clientes.csv"')
-  export(@TenantId() tenantId: string, @Query() q: CustomerQuery) {
-    return this.users.exportCustomers(tenantId, q);
+  async export(@CurrentTenant() tenant: Tenant, @Query() q: CustomerQuery, @Query('format') format: string | undefined, @Res({ passthrough: true }) res: Response) {
+    return sendExport(res, await this.users.exportCustomers(tenant.id, q), parseFormat(format), 'clientes', { shop: tenant.name });
   }
 
   @Get(':id')
