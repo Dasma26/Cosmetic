@@ -2,6 +2,8 @@ import { isHttpUrl, validateSocials } from '../../common/utils/socials';
 import { BadRequestException, Injectable } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { PrismaService } from '../../prisma/prisma.service';
+import { resellerSettingsError } from '../resellers/reseller.rules';
+import { deepMerge } from '../../common/utils';
 import { PushService } from '../notifications/push.service';
 import { StripeService } from '../payments/stripe.service';
 import { DEFAULT_BOOKING, DEFAULT_CHECKOUT, DEFAULT_TAX, DEFAULT_THEME } from '../tenants/tenant-defaults';
@@ -36,6 +38,11 @@ export class SettingsService {
     if (!SETTINGS_SECTIONS.includes(section as SettingsSection)) throw new BadRequestException('Section inconnue');
     if (!isObj(body)) throw new BadRequestException('Valeurs invalides');
     this.validate(section as SettingsSection, body);
+    // Les règles revendeurs se contrôlent sur l'ensemble (paliers et minimums dépendent les uns des autres)
+    if (section === 'reseller') {
+      const error = resellerSettingsError(deepMerge((await this.tenants.getSettings(tenantId)).reseller, body));
+      if (error) throw new BadRequestException(error);
+    }
     return this.tenants.updateSettings(tenantId, { [section]: body });
   }
 

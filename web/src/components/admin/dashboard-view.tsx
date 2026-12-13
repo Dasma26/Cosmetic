@@ -4,7 +4,7 @@ import { useState } from 'react';
 import Link from 'next/link';
 import { useQuery } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
-import { AlertTriangle, CalendarCheck, CalendarClock, CalendarDays, MessageSquare, Package, PackageOpen, RotateCcw, ShoppingBag, Star, UserPlus, Wallet } from 'lucide-react';
+import { AlertTriangle, CalendarCheck, CalendarClock, CalendarDays, MessageSquare, Package, PackageOpen, RotateCcw, ShoppingBag, Star, UserPlus, Wallet, Handshake } from 'lucide-react';
 import { api } from '@/lib/api';
 import { cx } from '@/lib/format';
 import { useAuth } from '@/lib/auth';
@@ -46,6 +46,7 @@ interface Dashboard {
     appointmentsToClose?: number;
     reviewsToModerate: number;
     unreadMessages: number;
+    resellerRequests?: number;
     lowStock: { variantId: string; productId: string; sku: string; stock: number; threshold: number; name: Localized; variantName: Localized | null; outOfStock: boolean }[];
   };
 }
@@ -79,6 +80,7 @@ export function DashboardView() {
     { key: 'rdv', show: can('agenda'), n: todo?.appointmentsToApprove ?? 0, label: t('Rendez-vous à valider', 'Appointments to approve'), icon: CalendarClock, href: '/admin/agenda', tone: 'text-primary bg-primary/12' },
     { key: 'close', show: can('agenda') && (todo?.appointmentsToClose ?? 0) > 0, n: todo?.appointmentsToClose ?? 0, label: t('RDV passés à clôturer', 'Past appointments to close'), icon: CalendarCheck, href: '/admin/rendez-vous?view=to-close', tone: 'text-warn bg-warn/14' },
     { key: 'rev', show: can('catalog'), n: todo?.reviewsToModerate ?? 0, label: t('Avis à modérer', 'Reviews to moderate'), icon: Star, href: '/admin/avis', tone: 'text-warn bg-warn/14' },
+    { key: 'resellers', show: can('customers') && (todo?.resellerRequests ?? 0) > 0, n: todo?.resellerRequests ?? 0, label: t('Demandes revendeurs', 'Reseller applications'), icon: Handshake, href: '/admin/revendeurs', tone: 'text-warn bg-warn/14' },
     { key: 'msg', show: can('customers'), n: todo?.unreadMessages ?? 0, label: t('Messages non lus', 'Unread messages'), icon: MessageSquare, href: '/admin/messages', tone: 'text-primary bg-primary/12' },
   ].filter((c) => c.show);
 

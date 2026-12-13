@@ -24,7 +24,7 @@ export class ShippingService {
    * Options de livraison pour un pays, un poids et un montant donnés.
    * Gratuité : seuil du tarif, sinon seuil global (70 € par défaut), ou code promo « livraison offerte ».
    */
-  async quote(tenantId: string, params: { country: string; weightGrams: number; subtotalCents: number; freeShipping?: boolean }): Promise<ShippingOption[]> {
+  async quote(tenantId: string, params: { country: string; weightGrams: number; subtotalCents: number; freeShipping?: boolean; thresholdCents?: number }): Promise<ShippingOption[]> {
     const settings = await this.tenants.getSettings(tenantId);
     const globalThreshold = settings.checkout.freeShippingThresholdCents;
     const zones = await this.prisma.shippingZone.findMany({
@@ -43,7 +43,8 @@ export class ShippingService {
           if (rate.minSubtotalCents != null && params.subtotalCents < rate.minSubtotalCents) continue;
           if (rate.maxSubtotalCents != null && params.subtotalCents > rate.maxSubtotalCents) continue;
         }
-        const threshold = rate.freeAboveCents ?? globalThreshold;
+        // Seuil imposé (commandes revendeurs) : remplace ceux des tarifs ; 0 = jamais offerte
+        const threshold = params.thresholdCents ?? rate.freeAboveCents ?? globalThreshold;
         const free = !!params.freeShipping || (threshold > 0 && params.subtotalCents >= threshold);
         options.push({
           id: rate.id,
@@ -61,9 +62,9 @@ export class ShippingService {
   }
 
   /** Montant restant avant la livraison offerte (barre de progression du panier) */
-  async freeShippingRemaining(tenantId: string, subtotalCents: number) {
+  async freeShippingRemaining(tenantId: string, subtotalCents: number, thresholdCents?: number) {
     const settings = await this.tenants.getSettings(tenantId);
-    const threshold = settings.checkout.freeShippingThresholdCents;
+    const threshold = thresholdCents ?? settings.checkout.freeShippingThresholdCents;
     if (!threshold) return null;
     return { thresholdCents: threshold, remainingCents: Math.max(0, threshold - subtotalCents), reached: subtotalCents >= threshold };
   }

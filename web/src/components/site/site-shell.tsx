@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Mail, MapPin, Palmtree, Phone, Search, User, X, ChevronDown } from 'lucide-react';
+import { Handshake, Mail, MapPin, Palmtree, Phone, Search, User, X, ChevronDown } from 'lucide-react';
 import { Logo, LangSwitch, ThemeToggle } from '@/components/brand/brand';
 import { Drawer } from '@/components/ui/overlay';
 import { useAuth } from '@/lib/auth';
@@ -86,6 +86,7 @@ function MobileMenu({ open, onClose, items }: { open: boolean; onClose: () => vo
   const { t } = useI18n();
   const pathname = usePathname();
   const { status, isAdmin } = useAuth();
+  const site = useSite();
   const [expanded, setExpanded] = useState<string | null>(null);
   useEffect(onClose, [pathname]); // eslint-disable-line react-hooks/exhaustive-deps
   // L'accueil figure toujours en tête du menu mobile
@@ -110,6 +111,17 @@ function MobileMenu({ open, onClose, items }: { open: boolean; onClose: () => vo
           </motion.div>
         ))}
       </nav>
+      {site?.reseller?.enabled && (
+        <Link href="/devenir-revendeur" onClick={onClose} className="mt-6 flex items-center gap-3 rounded-2xl border border-primary/30 bg-primary/8 p-4 transition hover:border-primary">
+          <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary text-on-primary">
+            <Handshake className="h-5 w-5" />
+          </span>
+          <span className="min-w-0">
+            <span className="block font-medium">{t('Devenir revendeur', 'Become a reseller')}</span>
+            <span className="block text-xs text-muted">{t('Tarifs professionnels', 'Trade prices')}</span>
+          </span>
+        </Link>
+      )}
       <div className="mt-8 flex flex-wrap items-center gap-3 border-t border-line pt-6">
         <Link href={status === 'authenticated' ? (isAdmin ? '/admin' : '/compte') : '/connexion'} onClick={onClose} className="btn btn-primary flex-1">
           <User className="h-4 w-4" />
@@ -243,6 +255,8 @@ function Footer() {
     { label: t('Questions fréquentes', 'FAQ'), href: '/faq' },
     { label: t('Suivre ma commande', 'Track my order'), href: '/suivi' },
     { label: t('Contact', 'Contact'), href: '/contact' },
+    ...(site?.reseller?.enabled ? [{ label: t('Devenir revendeur', 'Become a reseller'), href: '/devenir-revendeur' }] : []),
+    ...(site?.reseller?.locator ? [{ label: t('Où nous trouver', 'Where to find us'), href: '/ou-nous-trouver' }] : []),
   ];
   const address = shop?.address && shop.address.line1 ? [shop.address.line1, `${shop.address.postalCode ?? ''} ${shop.address.city ?? ''}`.trim()].filter(Boolean).join(', ') : null;
 

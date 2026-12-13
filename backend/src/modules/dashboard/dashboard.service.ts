@@ -105,7 +105,7 @@ export class DashboardService {
 
   /** Cartes « à faire maintenant » */
   async toProcess(tenantId: string) {
-    const [toShip, returns, pendingAppointments, toClose, reviews, messages, lowStock] = await Promise.all([
+    const [toShip, returns, pendingAppointments, toClose, reviews, messages, lowStock, resellerRequests] = await Promise.all([
       this.prisma.order.count({ where: { tenantId, status: { in: ['PAID', 'PREPARING'] } } }),
       this.prisma.order.count({ where: { tenantId, status: { in: ['DELIVERED', 'SHIPPED'] }, events: { some: { type: 'RETURN_REQUESTED' } } } }),
       this.prisma.appointment.count({ where: { tenantId, status: 'PENDING' } }),
@@ -114,8 +114,9 @@ export class DashboardService {
       this.prisma.review.count({ where: { tenantId, status: 'PENDING' } }),
       this.prisma.contactMessage.count({ where: { tenantId, status: 'NEW' } }),
       this.lowStock(tenantId, 8),
+      this.prisma.resellerProfile.count({ where: { tenantId, status: 'PENDING' } }),
     ]);
-    return { ordersToShip: toShip, returnRequests: returns, appointmentsToApprove: pendingAppointments, appointmentsToClose: toClose, reviewsToModerate: reviews, unreadMessages: messages, lowStock };
+    return { ordersToShip: toShip, returnRequests: returns, appointmentsToApprove: pendingAppointments, appointmentsToClose: toClose, reviewsToModerate: reviews, unreadMessages: messages, lowStock, resellerRequests };
   }
 
   private async lowStock(tenantId: string, limit: number) {

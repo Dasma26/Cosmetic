@@ -150,7 +150,7 @@ export function ProductView({ slug }: { slug: string }) {
   const { data: p, isLoading, isError, refetch } = useQuery({ queryKey: ['product', slug, locale], queryFn: () => api.get<ProductDetail>(`/catalog/products/${slug}`), retry: false });
 
   const variant = useMemo(() => p?.variants.find((v) => v.id === variantId) ?? p?.variants.find((v) => v.isDefault && v.inStock) ?? p?.variants.find((v) => v.inStock) ?? p?.variants[0], [p, variantId]);
-  const unitLimit = variant?.stockLeft ?? 20;
+  const unitLimit = Math.min(variant?.stockLeft ?? Infinity, cart.cart?.maxPerLine ?? 20);
 
   const title = p ? L(p.seo?.title) || L(p.name) : undefined;
   const desc = p ? L(p.seo?.description) || L(p.shortDescription) : undefined;
@@ -291,7 +291,14 @@ export function ProductView({ slug }: { slug: string }) {
               <div className="mt-4 flex items-center gap-2 sm:mt-6 sm:gap-3">
                 <div className="inline-flex shrink-0 items-center rounded-full border border-line">
                   <button type="button" onClick={() => setQty((q) => Math.max(1, q - 1))} className="grid h-11 w-10 place-items-center rounded-full hover:bg-soft sm:h-12 sm:w-12" aria-label={t('Diminuer', 'Decrease')}><Minus className="h-4 w-4" /></button>
-                  <span className="w-7 text-center font-medium tabular-nums sm:w-8">{qty}</span>
+                  <input
+                    value={qty}
+                    onChange={(e) => setQty(Math.max(1, Math.min(unitLimit, Number(e.target.value.replace(/\D/g, '')) || 1)))}
+                    onFocus={(e) => e.target.select()}
+                    inputMode="numeric"
+                    aria-label={t('Quantité', 'Quantity')}
+                    className="w-9 bg-transparent text-center font-medium tabular-nums outline-none sm:w-10"
+                  />
                   <button type="button" onClick={() => setQty((q) => Math.min(unitLimit, q + 1))} className="grid h-11 w-10 place-items-center rounded-full hover:bg-soft sm:h-12 sm:w-12" aria-label={t('Augmenter', 'Increase')}><Plus className="h-4 w-4" /></button>
                 </div>
                 <Button onClick={add} loading={adding} disabled={!canBuy} className="!h-11 min-w-0 flex-1 !px-3 text-[0.92rem] sm:!h-12 sm:!text-base" icon={added ? Check : ShoppingBag}>

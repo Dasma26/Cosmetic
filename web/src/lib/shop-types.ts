@@ -1,4 +1,5 @@
 /** Types de la vitrine publique (boutique, panier, commande, rendez-vous, contenu). */
+import type { CartResellerInfo } from './reseller';
 import type { Address, Appointment, Localized, MediaImage, PaymentMode, ProductCard } from './types';
 
 export interface CartLine {
@@ -32,6 +33,10 @@ export interface CartView {
   freeShipping: boolean;
   hasIssues: boolean;
   freeShippingProgress: { reached: boolean; remainingCents: number; thresholdCents: number } | null;
+  /** Renseigné uniquement pour un revendeur validé */
+  reseller: CartResellerInfo | null;
+  /** Quantité maximale d'un même article (plus élevée pour un revendeur) */
+  maxPerLine: number;
 }
 
 export interface Variant {

@@ -4,7 +4,8 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Bell, Calendar, Globe, Heart, Home, LogOut, MailWarning, MapPin, Menu, Package, ShieldCheck, SlidersHorizontal, User } from 'lucide-react';
+import { useQuery } from '@tanstack/react-query';
+import { Bell, Calendar, Globe, Handshake, Heart, Home, LogOut, MailWarning, MapPin, Menu, Package, ShieldCheck, SlidersHorizontal, User } from 'lucide-react';
 import { api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { CartProvider } from '@/lib/cart';
@@ -32,10 +33,20 @@ export function AccountShell({ children }: { children: ReactNode }) {
     if (status === 'anonymous') router.replace(`/connexion?next=${encodeURIComponent(pathname)}`);
   }, [status, router, pathname]);
 
+  // L'entrée « Revendeur » n'apparaît qu'aux personnes qui ont une fiche
+  const { data: reseller } = useQuery({
+    queryKey: ['account', 'reseller', 'me'],
+    queryFn: () => api.get<{ profile: { status: string } | null }>('/account/reseller'),
+    enabled: status === 'authenticated' && !isAdmin,
+    retry: false,
+  });
+  const isReseller = !!reseller?.profile;
+
   const items: NavItem[] = useMemo(
     () => [
       { href: '/compte', label: t("Vue d'ensemble", 'Overview'), short: t('Accueil', 'Home'), icon: Home, exact: true },
       { href: '/compte/commandes', label: t('Mes commandes', 'My orders'), short: t('Commandes', 'Orders'), icon: Package },
+      ...(isReseller ? [{ href: '/compte/revendeur', label: t('Espace revendeur', 'Reseller area'), short: t('Revendeur', 'Reseller'), icon: Handshake }] : []),
       { href: '/compte/rendez-vous', label: t('Mes rendez-vous', 'My appointments'), short: t('RDV', 'Bookings'), icon: Calendar },
       { href: '/compte/favoris', label: t('Mes favoris', 'My favourites'), short: t('Favoris', 'Favourites'), icon: Heart },
       { href: '/compte/adresses', label: t('Mes adresses', 'My addresses'), icon: MapPin },
@@ -44,7 +55,7 @@ export function AccountShell({ children }: { children: ReactNode }) {
       { href: '/compte/preferences', label: t('Préférences', 'Preferences'), icon: SlidersHorizontal },
       { href: '/compte/securite', label: t('Sécurité & données', 'Security & data'), icon: ShieldCheck },
     ],
-    [t],
+    [t, isReseller],
   );
   const groups: NavGroup[] = [{ items }];
   const bottom = items.slice(0, 4);

@@ -136,6 +136,7 @@ export interface OrderDetail {
   totalCents: number;
   refundedCents: number;
   promoCode: string | null;
+  reseller?: { companyName: string; siret: string | null; percent: number } | null;
   shippingMethodName: Localized | string | null;
   shippingAddress: Record<string, string>;
   billingAddress: Record<string, string>;
@@ -268,6 +269,7 @@ export interface SiteConfig {
   checkout: { freeShippingThresholdCents: number; guestCheckout: boolean; minOrderCents: number; abandonedCartEnabled?: boolean; abandonedCartHours?: number; abandonedCartPromoCode?: string | null };
   booking: { location: string; cancelNoticeHours: number; minNoticeHours: number; maxHorizonDays: number; requireAccount: boolean };
   vacation: { enabled: boolean; message?: string | null; until?: string | null };
+  reseller?: { enabled: boolean; locator: boolean };
   pushPublicKey: string | null;
   banner?: { id: string; text: string; link: string | null } | null;
   menus?: Record<string, MenuItem[]>;

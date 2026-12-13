@@ -1,0 +1,353 @@
+'use client';
+
+import Link from 'next/link';
+import { useEffect, useState, type FormEvent } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { AnimatePresence, motion } from 'framer-motion';
+import { ArrowDown, ArrowRight, BadgeCheck, Check, Clock, CreditCard, Handshake, Images, MapPin, PackageCheck, Percent, Repeat, Send, Sparkles, Truck, type LucideIcon } from 'lucide-react';
+import { api, errorMessage } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
+import { cx } from '@/lib/format';
+import { useI18n } from '@/lib/i18n';
+import { CHANNELS, COUNTRIES, estimate, type ResellerProfile, type ResellerProgram } from '@/lib/reseller';
+import { Button } from '@/components/ui/button';
+import { ErrorState, PageLoader } from '@/components/ui/feedback';
+import { Checkbox, Field, Input, Select, Textarea } from '@/components/ui/form';
+import { usePageMeta } from '../use-page-meta';
+
+const ICONS: Record<string, LucideIcon> = { percent: Percent, images: Images, sparkles: Sparkles, map: MapPin, repeat: Repeat };
+
+const appear = (i = 0) => ({ initial: { opacity: 0, y: 24 }, whileInView: { opacity: 1, y: 0 }, viewport: { once: true, margin: '-40px' }, transition: { delay: i * 0.07, type: 'spring' as const, stiffness: 220, damping: 24 } });
+
+type Program = Extract<ResellerProgram, { enabled: true }>;
+
+export function ResellerProgramPage() {
+  const { t } = useI18n();
+  usePageMeta(t('Devenir revendeur', 'Become a reseller'), t('Revendez Les Soins Dasma à des tarifs professionnels dégressifs.', 'Resell Les Soins Dasma with volume trade pricing.'));
+  const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['reseller', 'program'], queryFn: () => api.get<ResellerProgram>('/reseller/program') });
+
+  if (isLoading) return <PageLoader />;
+  if (isError || !data) return <div className="mx-auto max-w-xl px-4 py-16"><ErrorState onRetry={() => refetch()} /></div>;
+  if (!data.enabled)
+    return (
+      <div className="mx-auto max-w-xl px-4 py-20 text-center">
+        <Handshake className="mx-auto mb-4 h-12 w-12 text-primary" />
+        <h1 className="text-3xl font-semibold">{t('Les inscriptions revendeurs sont fermées', 'Reseller applications are closed')}</h1>
+        <p className="mt-3 text-muted">{t('Contactez-nous pour toute question.', 'Contact us with any question.')}</p>
+        <Link href="/contact" className="btn btn-primary mt-6">{t('Nous contacter', 'Contact us')}</Link>
+      </div>
+    );
+  return <Content program={data} />;
+}
+
+function Content({ program }: { program: Program }) {
+  const { t, L, money } = useI18n();
+  const scrollTo = (id: string) => document.getElementById(id)?.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  const conditions = [
+    { icon: PackageCheck, label: t(`1re commande : dès ${program.firstOrderMinQty} articles`, `First order: from ${program.firstOrderMinQty} items`) },
+    { icon: Repeat, label: t(`Ensuite : dès ${program.reorderMinQty} articles`, `Then: from ${program.reorderMinQty} items`) },
+    { icon: CreditCard, label: t('Paiement avant expédition', 'Payment before shipping') },
+    ...(program.shippingMode === 'CUSTOM' ? [{ icon: Truck, label: t(`Livraison offerte dès ${money(program.freeShippingFromCents)}`, `Free shipping from ${money(program.freeShippingFromCents)}`) }] : []),
+    ...(program.shippingMode === 'PAID' ? [{ icon: Truck, label: t('Livraison à la charge du revendeur', 'Shipping paid by the reseller') }] : []),
+  ];
+  const steps = [
+    [t('Votre demande', 'Your application'), t('Vous remplissez le formulaire ci-dessous.', 'Fill in the form below.')],
+    [t('Échange avec nous', 'A conversation'), t('Nous discutons ensemble de votre activité et de vos besoins.', 'We discuss your business and needs together.')],
+    [t('Validation', 'Approval'), t('Votre espace revendeur est activé et vous recevez un e-mail.', 'Your reseller area opens and you get an email.')],
+    [t('Vous commandez', 'You order'), t('La remise s’applique automatiquement dans votre panier.', 'The discount applies automatically in your cart.')],
+  ];
+
+  return (
+    <div className="overflow-hidden">
+      {/* Accroche */}
+      <section className="relative bg-surface">
+        <motion.div aria-hidden className="pointer-events-none absolute -left-24 -top-24 h-72 w-72 rounded-full bg-primary/15 blur-3xl" animate={{ x: [0, 40, 0], y: [0, 24, 0] }} transition={{ duration: 12, repeat: Infinity, ease: 'easeInOut' }} />
+        <motion.div aria-hidden className="pointer-events-none absolute -bottom-28 -right-20 h-80 w-80 rounded-full bg-primary/10 blur-3xl" animate={{ x: [0, -36, 0], y: [0, -20, 0] }} transition={{ duration: 14, repeat: Infinity, ease: 'easeInOut' }} />
+        <div className="relative mx-auto max-w-4xl px-4 py-12 text-center sm:px-6 sm:py-20">
+          <motion.span initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} className="chip border-primary/30 bg-canvas text-primary">
+            <Handshake className="mr-1 h-3.5 w-3.5" />
+            {t('Programme revendeurs', 'Reseller programme')}
+          </motion.span>
+          <motion.h1 initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.08 }} className="mt-4 text-4xl font-semibold sm:text-5xl">
+            {t('Devenez revendeur', 'Become a reseller')}
+          </motion.h1>
+          <motion.p initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.16 }} className="mx-auto mt-4 max-w-2xl text-muted sm:text-lg">
+            {L(program.intro)}
+          </motion.p>
+          <motion.div initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.24 }} className="mt-7 flex flex-col justify-center gap-3 sm:flex-row">
+            <Button icon={Send} className="!py-3.5" onClick={() => scrollTo('demande')}>{t('Faire ma demande', 'Apply now')}</Button>
+            <Button variant="outline" icon={ArrowDown} className="!py-3.5" onClick={() => scrollTo('simulateur')}>{t('Simuler mes tarifs', 'Estimate my prices')}</Button>
+          </motion.div>
+          <ul className="mt-8 flex flex-wrap justify-center gap-2">
+            {conditions.map((c, i) => (
+              <motion.li key={c.label} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 + i * 0.06 }} className="flex items-center gap-2 rounded-full border border-line bg-canvas px-3.5 py-2 text-sm">
+                <c.icon className="h-4 w-4 shrink-0 text-primary" />
+                {c.label}
+              </motion.li>
+            ))}
+          </ul>
+        </div>
+      </section>
+
+      <Simulator program={program} />
+
+      {/* Avantages */}
+      <section className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14">
+        <h2 className="text-center text-2xl font-semibold sm:text-3xl">{t('Vos avantages', 'What you get')}</h2>
+        <div className="mt-7 grid gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
+          {program.advantages.map((a, i) => {
+            const Icon = ICONS[a.icon] ?? BadgeCheck;
+            return (
+              <motion.article key={i} {...appear(i)} whileHover={{ y: -5 }} className="card group relative overflow-hidden p-5">
+                <span aria-hidden className="absolute -right-8 -top-8 h-24 w-24 rounded-full bg-primary/8 transition-transform duration-500 group-hover:scale-150" />
+                <span className="relative grid h-12 w-12 place-items-center rounded-2xl bg-primary/12 text-primary transition-transform duration-300 group-hover:rotate-6">
+                  <Icon className="h-6 w-6" />
+                </span>
+                <h3 className="relative mt-4 text-lg font-semibold">{L(a.title)}</h3>
+                <p className="relative mt-1 text-sm text-muted">{L(a.text)}</p>
+              </motion.article>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* Étapes */}
+      <section className="bg-surface">
+        <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-14">
+          <h2 className="text-center text-2xl font-semibold sm:text-3xl">{t('Comment ça marche', 'How it works')}</h2>
+          <ol className="mt-7 grid gap-3 md:grid-cols-4 md:gap-4">
+            {steps.map(([title, text], i) => (
+              <motion.li key={title} {...appear(i)} className="card flex gap-4 p-4 md:flex-col md:gap-3 md:p-5">
+                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary font-semibold text-on-primary">{i + 1}</span>
+                <div>
+                  <h3 className="font-semibold">{title}</h3>
+                  <p className="mt-0.5 text-sm text-muted">{text}</p>
+                </div>
+              </motion.li>
+            ))}
+          </ol>
+        </div>
+      </section>
+
+      <Application program={program} />
+    </div>
+  );
+}
+
+/** Paliers + curseur : la personne voit tout de suite sa remise selon la quantité */
+function Simulator({ program }: { program: Program }) {
+  const { t, L, money } = useI18n();
+  const top = program.tiers[program.tiers.length - 1]?.minQty ?? program.firstOrderMinQty;
+  const max = Math.max(Math.ceil((top * 1.5) / 10) * 10, program.firstOrderMinQty + 10);
+  const [qty, setQty] = useState(program.firstOrderMinQty);
+  const [first, setFirst] = useState(true);
+  const minQty = first ? program.firstOrderMinQty : program.reorderMinQty;
+  const r = estimate(program, qty, minQty);
+  const publicTotal = qty * program.averagePriceCents;
+  const discount = Math.round((publicTotal * r.percent) / 100);
+
+  return (
+    <section id="simulateur" className="mx-auto max-w-5xl scroll-mt-20 px-4 py-10 sm:px-6 sm:py-14">
+      <h2 className="text-center text-2xl font-semibold sm:text-3xl">{t('Plus vous commandez, plus vous économisez', 'The more you order, the more you save')}</h2>
+      <div className="-mx-4 mt-7 flex snap-x gap-3 overflow-x-auto px-4 pb-2 pt-1 scrollbar-none sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0">
+        {program.tiers.map((tier, i) => {
+          const active = r.active && r.tier?.id === tier.id;
+          return (
+            <motion.button
+              key={tier.id}
+              type="button"
+              {...appear(i)}
+              whileTap={{ scale: 0.97 }}
+              onClick={() => setQty(Math.max(tier.minQty, minQty))}
+              className={cx('relative min-w-[68%] shrink-0 snap-center overflow-hidden rounded-[var(--r-card)] border p-5 text-center transition-colors sm:min-w-0', active ? 'border-primary bg-primary text-on-primary shadow-xl' : 'border-line bg-canvas hover:border-primary/50')}
+            >
+              <span className="block text-sm font-medium uppercase tracking-[0.18em] opacity-80">{L(tier.name)}</span>
+              <span className="mt-2 block font-heading text-5xl font-semibold">−{tier.percent}%</span>
+              <span className="mt-2 block text-sm opacity-80">{t(`dès ${tier.minQty} articles`, `from ${tier.minQty} items`)}</span>
+              {active && <motion.span layoutId="tier-check" className="absolute right-3 top-3 grid h-6 w-6 place-items-center rounded-full bg-on-primary text-primary"><Check className="h-4 w-4" /></motion.span>}
+            </motion.button>
+          );
+        })}
+      </div>
+
+      <motion.div {...appear(1)} className="card mt-4 p-5 sm:p-7">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <label htmlFor="sim-qty" className="font-medium">{t('Ma commande', 'My order')}</label>
+          <div className="inline-flex rounded-full border border-line p-1 text-sm">
+            {[true, false].map((v) => (
+              <button key={String(v)} type="button" onClick={() => setFirst(v)} className={cx('rounded-full px-3 py-1.5 font-medium transition-colors', first === v ? 'bg-primary text-on-primary' : 'text-muted')}>
+                {v ? t('La première', 'First one') : t('Les suivantes', 'Next ones')}
+              </button>
+            ))}
+          </div>
+        </div>
+        <p className="mt-4 text-center">
+          <span className="font-heading text-4xl font-semibold text-primary">{qty}</span> <span className="text-muted">{t('articles', 'items')}</span>
+        </p>
+        <input id="sim-qty" type="range" min={1} max={max} value={qty} onChange={(e) => setQty(Number(e.target.value))} className="mt-2 w-full accent-[var(--c-primary)]" />
+        <AnimatePresence mode="wait">
+          <motion.div key={`${r.active}-${r.percent}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} className={cx('mt-4 rounded-2xl p-4 text-center', r.active ? 'bg-ok/10' : 'bg-soft')}>
+            {r.active ? (
+              <>
+                <p className="text-lg font-semibold text-ok">{t(`Remise de ${r.percent} %`, `${r.percent}% off`)}</p>
+                {program.averagePriceCents > 0 && (
+                  <p className="mt-1 text-sm text-muted">
+                    {t('Soit environ', 'About')} <strong className="text-ink">{money(publicTotal - discount)}</strong> {t('au lieu de', 'instead of')} <s>{money(publicTotal)}</s> · {t('vous économisez', 'you save')} <strong className="text-ok">{money(discount)}</strong>
+                  </p>
+                )}
+              </>
+            ) : (
+              <p className="font-medium">{t(`Encore ${minQty - qty} article(s) pour atteindre le minimum revendeur.`, `${minQty - qty} more item(s) to reach the reseller minimum.`)}</p>
+            )}
+          </motion.div>
+        </AnimatePresence>
+        {program.averagePriceCents > 0 && <p className="mt-3 text-center text-xs text-muted">{t(`Estimation sur un prix public moyen de ${money(program.averagePriceCents)} par article, hors livraison.`, `Estimate based on an average retail price of ${money(program.averagePriceCents)} per item, shipping not included.`)}</p>}
+      </motion.div>
+    </section>
+  );
+}
+
+function Application({ program }: { program: Program }) {
+  const { status, user, isAdmin } = useAuth();
+  const { t } = useI18n();
+  const mine = useQuery({
+    queryKey: ['account', 'reseller', user?.id],
+    queryFn: () => api.get<{ profile: ResellerProfile | null }>('/account/reseller'),
+    enabled: status === 'authenticated' && !isAdmin,
+  });
+  const profile = mine.data?.profile ?? null;
+
+  return (
+    <section id="demande" className="mx-auto max-w-2xl scroll-mt-20 px-4 py-10 sm:px-6 sm:py-14">
+      <h2 className="text-center text-2xl font-semibold sm:text-3xl">{t('Ma demande', 'My application')}</h2>
+      {status === 'loading' || (mine.isLoading && mine.fetchStatus !== 'idle') ? (
+        <PageLoader />
+      ) : isAdmin ? (
+        <p className="card-soft mt-6 p-5 text-center text-sm text-muted">{t('Vous êtes connectée avec un compte de l’équipe : les demandes se gèrent dans l’administration.', 'You are signed in with a team account: applications are managed in the admin area.')} <Link href="/admin/revendeurs" className="font-medium text-primary underline">{t('Voir les revendeurs', 'See resellers')}</Link></p>
+      ) : profile && profile.status !== 'REJECTED' ? (
+        <motion.div {...appear()} className="card mt-6 p-6 text-center">
+          {profile.status === 'APPROVED' ? <BadgeCheck className="mx-auto h-12 w-12 text-ok" /> : <Clock className="mx-auto h-12 w-12 text-primary" />}
+          <p className="mt-3 text-lg font-semibold">
+            {profile.status === 'APPROVED' ? t('Vous êtes déjà revendeur', 'You are already a reseller') : profile.status === 'PENDING' ? t('Votre demande est à l’étude', 'Your application is being reviewed') : t('Votre accès revendeur est suspendu', 'Your reseller access is suspended')}
+          </p>
+          <p className="mt-1 text-sm text-muted">{profile.companyName}</p>
+          <Link href="/compte/revendeur" className="btn btn-primary mt-5">
+            {t('Ouvrir mon espace revendeur', 'Open my reseller area')}
+            <ArrowRight className="h-4 w-4" />
+          </Link>
+        </motion.div>
+      ) : (
+        <ApplyForm program={program} />
+      )}
+    </section>
+  );
+}
+
+function ApplyForm({ program }: { program: Program }) {
+  const { t, locale } = useI18n();
+  const { user, status } = useAuth();
+  const qc = useQueryClient();
+  const [form, setForm] = useState({ firstName: '', lastName: '', email: '', phone: '', companyName: '', country: 'FR', siret: '', line1: '', postalCode: '', city: '', salesChannel: 'SALON', volumeEstimate: '', message: '', faxNumber: '' });
+  const [accept, setAccept] = useState(false);
+  const [sending, setSending] = useState(false);
+  const [sent, setSent] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const set = (k: keyof typeof form) => (e: { target: { value: string } }) => setForm((f) => ({ ...f, [k]: e.target.value }));
+
+  // Personne connectée : ses coordonnées sont préremplies
+  useEffect(() => {
+    if (user) setForm((f) => ({ ...f, firstName: f.firstName || (user.firstName ?? ''), lastName: f.lastName || (user.lastName ?? ''), email: user.email, phone: f.phone || (user.phone ?? '') }));
+  }, [user]);
+
+  const volumes = program.tiers.map((tier, i) => {
+    const next = program.tiers[i + 1];
+    return next ? t(`${tier.minQty} à ${next.minQty - 1} articles par commande`, `${tier.minQty} to ${next.minQty - 1} items per order`) : t(`${tier.minQty} articles ou plus par commande`, `${tier.minQty}+ items per order`);
+  });
+
+  const submit = async (e: FormEvent) => {
+    e.preventDefault();
+    setError(null);
+    if (!accept) return setError(t('Merci d’accepter les conditions de vente revendeurs.', 'Please accept the reseller terms.'));
+    setSending(true);
+    try {
+      await api.post('/reseller/apply', { ...form, acceptTerms: true, locale });
+      setSent(true);
+      qc.invalidateQueries({ queryKey: ['account', 'reseller'] });
+    } catch (err) {
+      setError(errorMessage(err));
+    } finally {
+      setSending(false);
+    }
+  };
+
+  if (sent)
+    return (
+      <motion.div initial={{ opacity: 0, scale: 0.92 }} animate={{ opacity: 1, scale: 1 }} className="card mt-6 p-8 text-center">
+        <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 260, damping: 14, delay: 0.1 }} className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-ok/15 text-ok">
+          <Check className="h-8 w-8" />
+        </motion.span>
+        <p className="mt-4 text-xl font-semibold">{t('Demande envoyée', 'Application sent')}</p>
+        <p className="mt-2 text-sm text-muted">{t('Merci ! Nous vous contacterons pour en discuter. Surveillez vos e-mails.', 'Thank you! We will contact you to discuss it. Check your inbox.')}</p>
+        <Link href="/boutique" className="btn btn-outline mt-5">{t('Voir la boutique', 'Visit the shop')}</Link>
+      </motion.div>
+    );
+
+  return (
+    <motion.form {...appear()} onSubmit={submit} className="card mt-6 space-y-6 p-5 sm:p-7">
+      <fieldset className="space-y-4">
+        <legend className="mb-3 text-sm font-semibold uppercase tracking-[0.14em] text-primary">{t('Vous', 'You')}</legend>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label={t('Prénom', 'First name')} required><Input required autoComplete="given-name" maxLength={80} value={form.firstName} onChange={set('firstName')} /></Field>
+          <Field label={t('Nom', 'Last name')} required><Input required autoComplete="family-name" maxLength={80} value={form.lastName} onChange={set('lastName')} /></Field>
+          <Field label="E-mail" required hint={status === 'authenticated' ? t('Adresse de votre compte', 'Your account address') : undefined}>
+            <Input required type="email" autoComplete="email" readOnly={status === 'authenticated'} value={form.email} onChange={set('email')} />
+          </Field>
+          <Field label={t('Téléphone', 'Phone')} required><Input required type="tel" autoComplete="tel" value={form.phone} onChange={set('phone')} /></Field>
+        </div>
+      </fieldset>
+
+      <fieldset className="space-y-4">
+        <legend className="mb-3 text-sm font-semibold uppercase tracking-[0.14em] text-primary">{t('Votre activité', 'Your business')}</legend>
+        <Field label={t('Nom de l’entreprise ou du salon', 'Company or salon name')} required><Input required autoComplete="organization" maxLength={120} value={form.companyName} onChange={set('companyName')} /></Field>
+        <div>
+          <span className="label">{t('Où vendez-vous ?', 'Where do you sell?')}</span>
+          <div className="grid grid-cols-2 gap-2 sm:grid-cols-3">
+            {Object.entries(CHANNELS).map(([key, label]) => (
+              <motion.button key={key} type="button" whileTap={{ scale: 0.95 }} onClick={() => setForm((f) => ({ ...f, salesChannel: key }))} aria-pressed={form.salesChannel === key} className={cx('rounded-2xl border px-3 py-3 text-sm font-medium transition-colors', form.salesChannel === key ? 'border-primary bg-primary/10 text-primary' : 'border-line text-muted hover:border-primary/50')}>
+                {t(label.fr, label.en)}
+              </motion.button>
+            ))}
+          </div>
+        </div>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field label={t('Pays', 'Country')} required>
+            <Select value={form.country} onChange={set('country')}>
+              {COUNTRIES.map(([code, fr, en]) => <option key={code} value={code}>{t(fr, en)}</option>)}
+            </Select>
+          </Field>
+          <Field label={form.country === 'FR' ? 'SIRET' : t('N° d’immatriculation', 'Registration number')} required={form.country === 'FR'} hint={form.country === 'FR' ? t('14 chiffres', '14 digits') : undefined}>
+            <Input required={form.country === 'FR'} inputMode={form.country === 'FR' ? 'numeric' : 'text'} maxLength={30} value={form.siret} onChange={set('siret')} />
+          </Field>
+        </div>
+        <Field label={t('Adresse', 'Address')}><Input autoComplete="street-address" maxLength={160} value={form.line1} onChange={set('line1')} /></Field>
+        <div className="grid grid-cols-[2fr_3fr] gap-3">
+          <Field label={t('Code postal', 'Postcode')}><Input autoComplete="postal-code" maxLength={12} value={form.postalCode} onChange={set('postalCode')} /></Field>
+          <Field label={t('Ville', 'City')} required><Input required autoComplete="address-level2" maxLength={100} value={form.city} onChange={set('city')} /></Field>
+        </div>
+        <Field label={t('Volume envisagé', 'Expected volume')}>
+          <Select value={form.volumeEstimate} onChange={set('volumeEstimate')}>
+            <option value="">{t('Je ne sais pas encore', 'Not sure yet')}</option>
+            {volumes.map((v) => <option key={v} value={v}>{v}</option>)}
+          </Select>
+        </Field>
+        <Field label={t('Parlez-nous de votre projet', 'Tell us about your project')}><Textarea maxLength={2000} value={form.message} onChange={set('message')} /></Field>
+      </fieldset>
+
+      <input type="text" name="faxNumber" tabIndex={-1} autoComplete="off" aria-hidden value={form.faxNumber} onChange={set('faxNumber')} className="absolute -left-[9999px] h-0 w-0 opacity-0" />
+
+      <Checkbox checked={accept} onChange={setAccept} label={<span>{t('J’accepte les ', 'I accept the ')}<Link href={`/${program.termsSlug}`} target="_blank" className="text-primary underline">{t('conditions de vente revendeurs', 'reseller terms of sale')}</Link>.</span>} />
+      {error && <p role="alert" className="rounded-2xl bg-bad/10 p-3 text-sm text-bad">{error}</p>}
+      <Button type="submit" className="w-full !py-3.5 !text-base" icon={Send} loading={sending}>{t('Envoyer ma demande', 'Send my application')}</Button>
+    </motion.form>
+  );
+}

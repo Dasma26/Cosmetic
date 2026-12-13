@@ -39,6 +39,11 @@ export function formatMoney(cents: number, currency = 'EUR', locale = 'fr'): str
   return new Intl.NumberFormat(locale === 'en' ? 'en-GB' : 'fr-FR', { style: 'currency', currency }).format(cents / 100);
 }
 
+/** Montant pour les PDF : les polices intégrées ignorent l'espace fine des milliers (elle s'imprimait « / ») */
+export function formatMoneyPdf(cents: number, currency = 'EUR', locale = 'fr'): string {
+  return formatMoney(cents, currency, locale).replace(/\u202f/g, '\u00a0');
+}
+
 // ─── Fusion profonde (paramètres JSON) ──────────────────────────────────────
 
 export function deepMerge<T extends Record<string, any>>(base: T, patch: Record<string, any>): T {

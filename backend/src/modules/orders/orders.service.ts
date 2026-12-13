@@ -97,10 +97,14 @@ export class OrdersService {
       weightGrams: view.weightGrams,
       subtotalCents: view.subtotalAfterDiscountCents,
       freeShipping: view.freeShipping,
+      thresholdCents: view.reseller?.shippingThresholdCents,
     });
     const option = options.find((o) => o.id === dto.shippingRateId);
     if (!option) throw new BadRequestException('Mode de livraison indisponible pour cette adresse');
 
+    // Commande revendeur : la facture porte la raison sociale, et les conditions appliquées sont figées
+    const pro = view.reseller?.active ? view.reseller : null;
+    const invoiceAddress = pro && !billingAddress.company ? { ...billingAddress, company: pro.companyName } : billingAddress;
     const totalCents = view.subtotalAfterDiscountCents + option.priceCents;
     const taxCents = this.vat(settings, totalCents);
     const locale = dto.locale && tenant.locales.includes(dto.locale) ? dto.locale : tenant.defaultLocale;
@@ -127,7 +131,11 @@ export class OrdersService {
           totalCents,
           promoCode: view.promo?.code,
           shippingAddress: shippingAddress as unknown as Prisma.InputJsonValue,
-          billingAddress: billingAddress as unknown as Prisma.InputJsonValue,
+          billingAddress: invoiceAddress as unknown as Prisma.InputJsonValue,
+          resellerId: pro?.profileId,
+          resellerInfo: pro
+            ? { companyName: pro.companyName, siret: pro.siret, percent: pro.percent, tierName: pro.tierName, discountCents: pro.discountCents }
+            : undefined,
           shippingRateId: option.id,
           shippingMethodName: this.methodName(option.name, locale),
           totalWeightGrams: view.weightGrams,
@@ -720,6 +728,7 @@ export class OrdersService {
         'Total (EUR)': (o.totalCents / 100).toFixed(2),
         'Rembourse (EUR)': (o.refundedCents / 100).toFixed(2),
         Code_promo: o.promoCode ?? '',
+        Revendeur: (o.resellerInfo as { companyName?: string } | null)?.companyName ?? '',
         Facture: o.invoices.find((i) => i.type === 'INVOICE')?.number ?? '',
         Articles: o.items.map((i) => `${i.quantity}× ${t(i.name, 'fr')} (${i.sku})`).join(' | '),
       };
@@ -836,7 +845,7 @@ export class OrdersService {
   }
 
   private vat(settings: Awaited<ReturnType<TenantsService['getSettings']>>, totalCents: number) {
-    if (settings.tax.regime !== 'VAT') return 0;
+    if (settings.tax.regime !== 'STANDARD') return 0;
     const rate = settings.tax.defaultRatePercent;
     return Math.round((totalCents * rate) / (100 + rate));
   }

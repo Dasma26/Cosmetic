@@ -5,7 +5,7 @@ import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { useQuery } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Bell, Building2, CalendarDays, ClipboardList, Command, FileText, Gauge, Globe, Image as ImageIcon, LogOut, Mail, Megaphone, MessageSquare, Menu, Package, Palette, Percent, Search, Settings, ShieldAlert, ShoppingBag, ShoppingCart, Sparkles, Star, Tags, Truck, UserCog, Users, X } from 'lucide-react';
+import { Bell, Building2, CalendarDays, ClipboardList, Command, FileText, Gauge, Globe, Handshake, Image as ImageIcon, LogOut, Mail, Megaphone, MessageSquare, Menu, Package, Palette, Percent, Search, Settings, ShieldAlert, ShoppingBag, ShoppingCart, Sparkles, Star, Tags, Truck, UserCog, Users, X } from 'lucide-react';
 import { api } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { cx, fullName } from '@/lib/format';
@@ -23,6 +23,7 @@ interface ToProcess {
   appointmentsToClose?: number;
   reviewsToModerate: number;
   unreadMessages: number;
+  resellerRequests?: number;
 }
 
 export function AdminShell({ children }: { children: ReactNode }) {
@@ -61,7 +62,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
   });
 
   // Pastille sur l'icône de l'application installée : nombre de choses à traiter
-  const badgeTotal = todo ? todo.ordersToShip + todo.returnRequests + todo.appointmentsToApprove + todo.reviewsToModerate + todo.unreadMessages : 0;
+  const badgeTotal = todo ? todo.ordersToShip + todo.returnRequests + todo.appointmentsToApprove + todo.reviewsToModerate + todo.unreadMessages + (todo.resellerRequests ?? 0) : 0;
   useEffect(() => {
     const nav = navigator as Navigator & { setAppBadge?: (n?: number) => Promise<void>; clearAppBadge?: () => Promise<void> };
     if (!todo) return;
@@ -94,6 +95,7 @@ export function AdminShell({ children }: { children: ReactNode }) {
         title: t('Relation clientes', 'Customers'),
         items: [
           { href: '/admin/clientes', label: t('Clientes', 'Customers'), icon: Users, perm: 'customers' },
+          { href: '/admin/revendeurs', label: t('Revendeurs', 'Resellers'), icon: Handshake, perm: 'customers', badge: todo?.resellerRequests },
           { href: '/admin/messages', label: t('Messages', 'Messages'), icon: MessageSquare, perm: 'customers', badge: todo?.unreadMessages },
           { href: '/admin/newsletter', label: t('Newsletter', 'Newsletter'), icon: Megaphone, perm: 'marketing' },
           { href: '/admin/paniers', label: t('Paniers abandonnés', 'Abandoned carts'), icon: ShoppingCart, perm: 'marketing' },

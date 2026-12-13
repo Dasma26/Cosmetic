@@ -25,6 +25,8 @@ import { OrdersModule } from './modules/orders/orders.module';
 import { PaymentsModule } from './modules/payments/stripe.service';
 import { PlatformModule } from './modules/platform/platform.module';
 import { PromotionsModule } from './modules/promotions/promotions';
+import { ResellerPricingModule } from './modules/resellers/reseller-pricing';
+import { ResellersModule } from './modules/resellers/resellers.module';
 import { SettingsModule } from './modules/settings/settings.module';
 import { ShippingModule } from './modules/shipping/shipping.controller';
 import { TenantsModule } from './modules/tenants/tenants.module';
@@ -66,12 +68,14 @@ function redisConnection(url: string) {
     PaymentsModule,
     ShippingModule,
     PromotionsModule,
+    ResellerPricingModule,
 
     AuthModule,
     UsersModule,
     CatalogModule,
     CartModule,
     OrdersModule,
+    ResellersModule,
     BookingModule,
     ContentModule,
     CampaignsModule,

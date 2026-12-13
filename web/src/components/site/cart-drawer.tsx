@@ -10,6 +10,7 @@ import { EmptyState } from '@/components/ui/feedback';
 import { Drawer } from '@/components/ui/overlay';
 import { useToast } from '@/components/ui/toast';
 import { Picture } from './picture';
+import { ResellerBar } from './reseller/reseller-bar';
 
 /** Barre « plus que X € pour la livraison offerte » */
 export function FreeShippingBar({ className }: { className?: string }) {
@@ -38,9 +39,22 @@ export function QuantityStepper({ value, max, onChange, disabled }: { value: num
       <button type="button" disabled={disabled} onClick={() => onChange(value - 1)} className="grid h-8 w-8 place-items-center rounded-full transition hover:bg-soft disabled:opacity-50" aria-label={t('Diminuer', 'Decrease')}>
         <Minus className="h-3.5 w-3.5" />
       </button>
-      <span className="min-w-7 text-center text-sm font-medium tabular-nums" aria-live="polite">
-        {value}
-      </span>
+      {/* Saisie directe : indispensable pour les grosses quantités (revendeurs) */}
+      <input
+        key={value}
+        defaultValue={value}
+        disabled={disabled}
+        inputMode="numeric"
+        aria-label={t('Quantité', 'Quantity')}
+        onFocus={(e) => e.target.select()}
+        onKeyDown={(e) => e.key === 'Enter' && e.currentTarget.blur()}
+        onBlur={(e) => {
+          const n = Math.min(max ?? 999, Number(e.target.value.replace(/\D/g, '')));
+          if (n >= 1 && n !== value) onChange(n);
+          else e.target.value = String(value);
+        }}
+        className="w-9 rounded-md bg-transparent text-center text-sm font-medium tabular-nums outline-none focus:bg-soft"
+      />
       <button type="button" disabled={disabled || (max != null && value >= max)} onClick={() => onChange(value + 1)} className="grid h-8 w-8 place-items-center rounded-full transition hover:bg-soft disabled:opacity-40" aria-label={t('Augmenter', 'Increase')}>
         <Plus className="h-3.5 w-3.5" />
       </button>
@@ -77,6 +91,12 @@ export function CartDrawer() {
               <span className="text-muted">{t('Sous-total', 'Subtotal')}</span>
               <span className="font-semibold">{money(cart!.subtotalCents)}</span>
             </div>
+            {!!cart!.reseller?.discountCents && (
+              <div className="flex items-center justify-between text-sm text-ok">
+                <span>{t('Remise revendeur', 'Reseller discount')} ({cart!.reseller.percent} %)</span>
+                <span className="font-semibold">−{money(cart!.reseller.discountCents)}</span>
+              </div>
+            )}
             <p className="text-xs text-muted">{t('Frais de livraison calculés à l’étape suivante.', 'Shipping is calculated at the next step.')}</p>
             <div className="grid grid-cols-2 gap-2">
               <Link href="/panier" onClick={closeDrawer} className="btn btn-outline">
@@ -103,6 +123,7 @@ export function CartDrawer() {
         />
       ) : (
         <div className="space-y-5">
+          <ResellerBar />
           <FreeShippingBar />
           <ul className="space-y-4">
             <AnimatePresence initial={false}>
@@ -123,7 +144,7 @@ export function CartDrawer() {
                     </div>
                     {l.issue && <p className="mt-1 text-xs font-medium text-warn">{l.issue === 'REDUCED' ? t(`Quantité limitée à ${l.available}`, `Limited to ${l.available}`) : l.issue === 'OUT_OF_STOCK' ? t('Épuisé', 'Out of stock') : t('Indisponible', 'Unavailable')}</p>}
                     <div className="mt-2 flex items-center justify-between">
-                      <QuantityStepper value={l.quantity} max={l.available} disabled={busy} onChange={(n) => change(l.variantId, n)} />
+                      <QuantityStepper value={l.quantity} max={Math.min(l.available, cart!.maxPerLine ?? 20)} disabled={busy} onChange={(n) => change(l.variantId, n)} />
                       <span className="text-sm font-semibold">{money(l.totalCents)}</span>
                     </div>
                   </div>

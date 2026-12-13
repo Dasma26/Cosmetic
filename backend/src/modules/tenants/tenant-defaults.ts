@@ -1,5 +1,6 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { DEFAULT_EMAIL_TEMPLATES } from '../notifications/default-templates';
+import { RESELLER_TERMS_SLUG, RESELLER_TERMS_TITLE, resellerTermsHtml } from '../resellers/reseller-terms';
 
 /**
  * Configuration par défaut d'une nouvelle boutique.
@@ -188,6 +189,7 @@ const LEGAL_PAGES = [
   { slug: 'confidentialite', title: { fr: 'Politique de confidentialité', en: 'Privacy policy' } },
   { slug: 'cookies', title: { fr: 'Politique cookies', en: 'Cookie policy' } },
   { slug: 'livraison-retours', title: { fr: 'Livraisons et retours', en: 'Shipping & returns' } },
+  { slug: RESELLER_TERMS_SLUG, title: RESELLER_TERMS_TITLE },
 ];
 
 export async function bootstrapTenant(
@@ -295,7 +297,14 @@ export async function bootstrapTenant(
         title: lp.title,
         status: 'PUBLISHED',
         publishedAt: new Date(),
-        blocks: [{ id: 'content', type: 'richText', visible: true, data: { html: { fr: '<p>À compléter.</p>', en: '<p>To be completed.</p>' } } }],
+        blocks: [
+          {
+            id: 'content',
+            type: 'richText',
+            visible: true,
+            data: lp.slug === RESELLER_TERMS_SLUG ? { generated: true, html: resellerTermsHtml(opts.name) } : { html: { fr: '<p>À compléter.</p>', en: '<p>To be completed.</p>' } },
+          },
+        ],
       },
     });
   }

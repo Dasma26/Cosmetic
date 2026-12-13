@@ -14,6 +14,7 @@ import { EmptyState, PageLoader } from '@/components/ui/feedback';
 import { useToast } from '@/components/ui/toast';
 import { FreeShippingBar, QuantityStepper } from './cart-drawer';
 import { Picture } from './picture';
+import { ResellerBar } from './reseller/reseller-bar';
 import { usePageMeta } from './use-page-meta';
 
 export function PromoBox({ cart }: { cart: CartView }) {
@@ -38,13 +39,22 @@ export function PromoBox({ cart }: { cart: CartView }) {
     }
   };
 
+  // Tarif revendeur en cours : le code promo ne se cumule pas (réglable par l'admin)
+  if (cart.reseller?.active && !cart.reseller.allowPromoCodes)
+    return (
+      <p className="flex items-center gap-2 text-sm text-muted">
+        <BadgePercent className="h-4 w-4 shrink-0 text-primary" />
+        {t('Votre tarif revendeur est appliqué : les codes promo ne se cumulent pas.', 'Your trade price applies: promo codes cannot be combined.')}
+      </p>
+    );
+
   if (cart.promo)
     return (
       <motion.div initial={{ opacity: 0, scale: 0.97 }} animate={{ opacity: 1, scale: 1 }} className="flex items-center justify-between gap-3 rounded-2xl border border-ok/40 bg-ok/10 px-4 py-3 text-sm">
         <span className="flex items-center gap-2">
           <BadgePercent className="h-4 w-4 text-ok" />
           <span>
-            <strong>{cart.promo.code}</strong> · −{money(cart.discountCents)}
+            <strong>{cart.promo.code}</strong> · −{money(cart.discountCents - (cart.reseller?.discountCents ?? 0))}
             {cart.freeShipping && <span className="ml-1 text-muted">({t('livraison offerte', 'free shipping')})</span>}
           </span>
         </span>
@@ -81,10 +91,16 @@ export function OrderSummary({ cart, action, shippingCents, label }: { cart: Car
           <dt className="text-muted">{t('Sous-total', 'Subtotal')}</dt>
           <dd>{money(cart.subtotalCents)}</dd>
         </div>
-        {cart.discountCents > 0 && (
+        {!!cart.reseller?.discountCents && (
+          <div className="flex justify-between text-ok">
+            <dt>{t('Remise revendeur', 'Reseller discount')} ({cart.reseller.percent} %)</dt>
+            <dd>−{money(cart.reseller.discountCents)}</dd>
+          </div>
+        )}
+        {cart.discountCents - (cart.reseller?.discountCents ?? 0) > 0 && (
           <div className="flex justify-between text-ok">
             <dt>{t('Réduction', 'Discount')}</dt>
-            <dd>−{money(cart.discountCents)}</dd>
+            <dd>−{money(cart.discountCents - (cart.reseller?.discountCents ?? 0))}</dd>
           </div>
         )}
         <div className="flex justify-between">
@@ -147,6 +163,7 @@ export function CartView() {
       ) : (
         <div className="grid gap-8 lg:grid-cols-[1fr_24rem]">
           <div className="space-y-4">
+            <ResellerBar className="card p-4" />
             <FreeShippingBar className="card p-4" />
             {cart.hasIssues && (
               <p className="flex items-start gap-2 rounded-2xl border border-warn/40 bg-warn/10 p-4 text-sm">
@@ -176,7 +193,7 @@ export function CartView() {
                       </div>
                       {l.issue && <p className="mt-1 text-xs font-medium text-warn">{l.issue === 'REDUCED' ? t(`Seulement ${l.available} disponible(s)`, `Only ${l.available} available`) : l.issue === 'OUT_OF_STOCK' ? t('Épuisé : à retirer pour commander', 'Out of stock: remove to checkout') : t('Indisponible : à retirer pour commander', 'Unavailable: remove to checkout')}</p>}
                       <div className="mt-auto flex items-center justify-between pt-3">
-                        <QuantityStepper value={l.quantity} max={l.available} disabled={busy} onChange={(n) => change(l.variantId, n)} />
+                        <QuantityStepper value={l.quantity} max={Math.min(l.available, cart.maxPerLine ?? 20)} disabled={busy} onChange={(n) => change(l.variantId, n)} />
                         <span className="font-semibold">{money(l.totalCents)}</span>
                       </div>
                     </div>

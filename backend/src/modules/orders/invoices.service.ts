@@ -3,7 +3,7 @@ import type { Invoice, Order, OrderItem } from '@prisma/client';
 import { DateTime } from 'luxon';
 import PDFDocument from 'pdfkit';
 import { PrismaService } from '../../prisma/prisma.service';
-import { formatMoney, nextNumber, t } from '../../common/utils';
+import { formatMoneyPdf, nextNumber, t } from '../../common/utils';
 import { StorageService } from '../media/storage.service';
 import { TenantsService } from '../tenants/tenants.service';
 
@@ -30,6 +30,7 @@ const STRINGS = {
     paid: 'Payée par carte le',
     thanks: 'Merci pour votre confiance.',
     siret: 'SIRET',
+    resellerDiscount: 'Remise revendeur',
     vatNo: 'TVA intracom.',
     pickingSlip: 'BON DE PRÉPARATION',
     sku: 'Référence',
@@ -57,6 +58,7 @@ const STRINGS = {
     paid: 'Paid by card on',
     thanks: 'Thank you for your trust.',
     siret: 'Company ID',
+    resellerDiscount: 'Reseller discount',
     vatNo: 'VAT no.',
     pickingSlip: 'PICKING SLIP',
     sku: 'SKU',
@@ -134,7 +136,7 @@ export class InvoicesService {
     const shop = settings.shop as Record<string, any>;
     const isCredit = invoice.type === 'CREDIT_NOTE';
     const sign = isCredit ? -1 : 1;
-    const money = (c: number) => formatMoney(c * sign, order.currency, order.locale);
+    const money = (c: number) => formatMoneyPdf(c * sign, order.currency, order.locale);
     const doc = new PDFDocument({ size: 'A4', margin: 50, info: { Title: `${isCredit ? L.creditNote : L.invoice} ${invoice.number}`, Author: shop.tradeName ?? tenant.name } });
     const chunks: Buffer[] = [];
     doc.on('data', (c: Buffer) => chunks.push(c));
@@ -168,15 +170,17 @@ export class InvoicesService {
     doc.font('Helvetica').fontSize(9.5).fillColor('#6F5B5C').text(sellerLines.slice(1).join('\n'), 50, 154);
 
     const b = order.billingAddress as Record<string, string>;
+    const pro = order.resellerInfo as { siret?: string | null; percent?: number } | null;
     doc.font('Helvetica-Bold').fontSize(9).fillColor(primary).text(L.billedTo.toUpperCase(), 330, 140);
     doc.font('Helvetica').fontSize(10).fillColor('#2B1E1F').text(
-      [`${b.civility ?? ''} ${b.firstName} ${b.lastName}`.trim(), b.company, b.line1, b.line2, `${b.postalCode} ${b.city}`, b.country, order.email].filter(Boolean).join('\n'),
+      [`${b.civility ?? ''} ${b.firstName} ${b.lastName}`.trim(), b.company, pro?.siret ? `${L.siret} ${pro.siret}` : null, b.line1, b.line2, `${b.postalCode} ${b.city}`, b.country, order.email].filter(Boolean).join('\n'),
       330,
       154,
     );
 
     // Lignes
-    let y = 275;
+    // Une adresse professionnelle complète (société, SIRET, complément) peut dépasser la hauteur habituelle
+    let y = Math.max(275, doc.y + 20);
     doc.rect(50, y, 495, 22).fill(primary);
     doc.font('Helvetica-Bold').fontSize(9).fillColor('#FFFFFF');
     doc.text(L.description, 58, y + 7, { width: 260 });
@@ -210,10 +214,13 @@ export class InvoicesService {
       y += bold ? 22 : 16;
     };
     row(L.subtotal, money(order.subtotalCents));
-    if (order.discountCents) row(`${L.discount}${order.promoCode ? ` (${order.promoCode})` : ''}`, money(-order.discountCents));
+    if (order.discountCents) {
+      const label = pro ? `${L.resellerDiscount} ${pro.percent} %` : L.discount;
+      row(`${label}${order.promoCode ? ` + ${order.promoCode}` : ''}`, money(-order.discountCents));
+    }
     row(L.shipping, money(order.shippingCents));
-    if (settings.tax.regime === 'VAT' && order.taxCents) row(`${L.vat} (${settings.tax.defaultRatePercent} %)`, money(order.taxCents));
-    row(L.grandTotal, isCredit ? formatMoney(invoice.totalCents, order.currency, order.locale) : money(order.totalCents), true);
+    if (settings.tax.regime === 'STANDARD' && order.taxCents) row(`${L.vat} (${settings.tax.defaultRatePercent} %)`, money(order.taxCents));
+    row(L.grandTotal, isCredit ? formatMoneyPdf(invoice.totalCents, order.currency, order.locale) : money(order.totalCents), true);
 
     y += 8;
     if (order.paidAt && !isCredit) {

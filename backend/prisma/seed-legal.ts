@@ -12,6 +12,7 @@
  */
 import { Prisma, PrismaClient } from '@prisma/client';
 import { buildLegalPages } from '../src/modules/content/legal-pages';
+import { RESELLER_TERMS_SLUG, RESELLER_TERMS_TITLE, resellerTermsHtml } from '../src/modules/resellers/reseller-terms';
 
 const prisma = new PrismaClient();
 const SLUG = process.env.DEFAULT_TENANT_SLUG || 'dasma';
@@ -83,8 +84,11 @@ async function main() {
     'conditions-rendez-vous': { fr: 'Conditions de rendez-vous', en: 'Appointment terms' },
     confidentialite: { fr: 'Politique de confidentialité', en: 'Privacy policy' },
     cookies: { fr: 'Politique cookies', en: 'Cookie policy' },
+    [RESELLER_TERMS_SLUG]: RESELLER_TERMS_TITLE,
     'livraison-retours': { fr: 'Livraisons et retours', en: 'Shipping & returns' },
   };
+
+  pages[RESELLER_TERMS_SLUG] = resellerTermsHtml(shop.legalName || shop.tradeName || tenant.name);
 
   const written: string[] = [];
   const kept: string[] = [];

@@ -3,10 +3,9 @@ import type { Cart } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { presentMedia } from '../media/media.presenter';
 import { PromotionsService } from '../promotions/promotions';
+import { ResellerPricingService } from '../resellers/reseller-pricing';
 import { ShippingService } from '../shipping/shipping.service';
 import { availableStock, isSellable, VARIANT_WITH_PRODUCT, VariantWithProduct } from './stock.util';
-
-const MAX_PER_LINE = 20;
 
 export interface CartLine {
   variantId: string;
@@ -33,6 +32,7 @@ export class CartService {
     private readonly prisma: PrismaService,
     private readonly promotions: PromotionsService,
     private readonly shipping: ShippingService,
+    private readonly resellers: ResellerPricingService,
   ) {}
 
   /** Panier de la cliente connectée, ou panier invité identifié par son jeton. Créé si besoin. */
@@ -61,11 +61,12 @@ export class CartService {
       await this.prisma.cart.update({ where: { id: guest.id }, data: { userId } });
       return;
     }
+    const max = await this.resellers.maxPerLine(tenantId, userId);
     await this.prisma.$transaction(async (tx) => {
       for (const item of guest.items) {
         const clash = mine.items.find((i) => i.variantId === item.variantId);
         if (clash) {
-          await tx.cartItem.update({ where: { id: clash.id }, data: { quantity: Math.min(MAX_PER_LINE, clash.quantity + item.quantity) } });
+          await tx.cartItem.update({ where: { id: clash.id }, data: { quantity: Math.min(max, clash.quantity + item.quantity) } });
         } else {
           await tx.cartItem.create({ data: { cartId: mine.id, variantId: item.variantId, quantity: item.quantity } });
         }
@@ -79,7 +80,8 @@ export class CartService {
     const variant = await this.loadVariant(tenantId, variantId);
     if (!variant || !variant.isActive || !isSellable(variant.product)) throw new BadRequestException('Ce produit n’est plus disponible');
     const existing = await this.prisma.cartItem.findUnique({ where: { cartId_variantId: { cartId: cart.id, variantId } } });
-    const wanted = Math.min(MAX_PER_LINE, (existing?.quantity ?? 0) + quantity);
+    const max = await this.resellers.maxPerLine(tenantId, cart.userId);
+    const wanted = Math.min(max, (existing?.quantity ?? 0) + quantity);
     const available = availableStock(variant);
     if (available <= 0) throw new BadRequestException('Ce produit est momentanément en rupture de stock');
     const finalQty = Math.min(wanted, available);
@@ -96,7 +98,7 @@ export class CartService {
     if (quantity <= 0) return this.removeItem(cart, variantId);
     const variant = await this.loadVariant(tenantId, variantId);
     const available = variant ? availableStock(variant) : 0;
-    await this.prisma.cartItem.updateMany({ where: { cartId: cart.id, variantId }, data: { quantity: Math.min(quantity, MAX_PER_LINE, Math.max(available, 1)) } });
+    await this.prisma.cartItem.updateMany({ where: { cartId: cart.id, variantId }, data: { quantity: Math.min(quantity, await this.resellers.maxPerLine(tenantId, cart.userId), Math.max(available, 1)) } });
     await this.touch(cart.id);
   }
 
@@ -112,7 +114,8 @@ export class CartService {
 
   async applyPromo(tenantId: string, cart: Cart, code: string, identity: { email?: string | null; userId?: string | null }) {
     const view = await this.view(tenantId, cart, { ...identity, ignorePromo: true });
-    await this.promotions.evaluate(tenantId, code, { subtotalCents: view.subtotalCents, ...identity }); // lève une erreur lisible
+    if (view.reseller?.active && !view.reseller.allowPromoCodes) throw new BadRequestException('Les codes promo ne se cumulent pas avec la remise revendeur');
+    await this.promotions.evaluate(tenantId, code, { subtotalCents: view.subtotalCents - (view.reseller?.discountCents ?? 0), ...identity }); // lève une erreur lisible
     await this.prisma.cart.update({ where: { id: cart.id }, data: { promoCode: code.trim().toUpperCase() } });
     return this.view(tenantId, { ...cart, promoCode: code.trim().toUpperCase() }, identity);
   }
@@ -130,6 +133,8 @@ export class CartService {
       include: VARIANT_WITH_PRODUCT,
     });
     const byId = new Map<string, VariantWithProduct>(variants.map((v) => [v.id, v]));
+    const userId = opts.userId ?? cart.userId;
+    const maxPerLine = await this.resellers.maxPerLine(tenantId, userId);
 
     const lines: CartLine[] = [];
     for (const item of items) {
@@ -140,7 +145,9 @@ export class CartService {
       }
       const available = availableStock(v);
       const sellable = v.isActive && isSellable(v.product);
-      const quantity = item.quantity;
+      // Accès revendeur suspendu entre-temps : les grosses quantités reviennent à la limite grand public
+      const quantity = Math.min(item.quantity, maxPerLine);
+      if (quantity !== item.quantity) await this.prisma.cartItem.update({ where: { id: item.id }, data: { quantity } });
       const issue: CartLine['issue'] = !sellable ? 'UNAVAILABLE' : available <= 0 ? 'OUT_OF_STOCK' : quantity > available ? 'REDUCED' : null;
       lines.push({
         variantId: v.id,
@@ -165,14 +172,19 @@ export class CartService {
     const subtotalCents = payable.reduce((s, l) => s + l.totalCents, 0);
     const weightGrams = payable.reduce((s, l) => s + l.weightGrams, 0);
 
-    let discountCents = 0;
+    // Tarif revendeur : calculé sur la quantité totale d'articles commandables
+    const reseller = await this.resellers.quote(tenantId, userId, { quantity: payable.reduce((s, l) => s + l.quantity, 0), subtotalCents });
+    const resellerDiscount = reseller?.discountCents ?? 0;
+    const promoBlocked = !!reseller?.active && !reseller.allowPromoCodes;
+
+    let discountCents = resellerDiscount;
     let freeShipping = false;
     let promo: { code: string; type: string; value: number } | null = null;
     let promoError: string | null = null;
-    if (cart.promoCode && !opts.ignorePromo) {
+    if (cart.promoCode && !opts.ignorePromo && !promoBlocked) {
       try {
-        const result = await this.promotions.evaluate(tenantId, cart.promoCode, { subtotalCents, email: opts.email ?? cart.email, userId: opts.userId ?? cart.userId });
-        discountCents = result.discountCents;
+        const result = await this.promotions.evaluate(tenantId, cart.promoCode, { subtotalCents: subtotalCents - resellerDiscount, email: opts.email ?? cart.email, userId });
+        discountCents = resellerDiscount + result.discountCents;
         freeShipping = result.freeShipping;
         promo = { code: result.promo.code, type: result.promo.type, value: result.promo.value };
       } catch (e) {
@@ -194,8 +206,10 @@ export class CartService {
       promo,
       promoError,
       freeShipping,
+      reseller,
+      maxPerLine,
       hasIssues: lines.some((l) => l.issue),
-      freeShippingProgress: freeShipping ? { reached: true, remainingCents: 0, thresholdCents: 0 } : await this.shipping.freeShippingRemaining(tenantId, afterDiscount),
+      freeShippingProgress: freeShipping ? { reached: true, remainingCents: 0, thresholdCents: 0 } : await this.shipping.freeShippingRemaining(tenantId, afterDiscount, reseller?.shippingThresholdCents),
     };
   }
 

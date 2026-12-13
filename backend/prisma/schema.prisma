@@ -47,6 +47,8 @@ model Tenant {
   services    Service[]
   media       Media[]
   pages       Page[]
+
+  resellers ResellerProfile[]
 }
 
 model TenantDomain {
@@ -82,6 +84,8 @@ model TenantSettings {
   seo           Json     @default("{}")
   updatedAt     DateTime @updatedAt
   tenant        Tenant   @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  /// Programme revendeurs : quantités minimales, paliers de remise, avantages (vide = valeurs par défaut)
+  reseller Json @default("{}")
 }
 
 model Counter {
@@ -148,6 +152,8 @@ model User {
   @@unique([tenantId, email])
   @@index([tenantId, role])
   @@index([tenantId, appleId])
+
+  resellerProfile ResellerProfile?
 }
 
 model Session {
@@ -685,6 +691,13 @@ model Order {
   @@unique([tenantId, number])
   @@index([tenantId, status])
   @@index([userId])
+
+  /// Commande passée au tarif revendeur : identifiant du profil + photo des conditions appliquées
+  resellerId   String?
+  /// { companyName, siret, percent, tierName, discountCents }
+  resellerInfo Json?
+
+  @@index([tenantId, resellerId])
 }
 
 model OrderItem {
@@ -1171,4 +1184,64 @@ model CampaignRecipient {
   subscriber   NewsletterSubscriber @relation(fields: [subscriberId], references: [id], onDelete: Cascade)
 
   @@id([campaignId, subscriberId])
+}
+
+// ═══════════════════════════════ Revendeurs ═══════════════════════════════
+
+enum ResellerStatus {
+  PENDING
+  APPROVED
+  SUSPENDED
+  REJECTED
+}
+
+/// Demande puis compte revendeur. La boutique valide après échange avec la personne.
+model ResellerProfile {
+  id                    String         @id @default(cuid())
+  tenantId              String
+  /// Compte client utilisé pour commander (rattaché à la validation)
+  userId                String?        @unique
+  status                ResellerStatus @default(PENDING)
+  email                 String
+  firstName             String
+  lastName              String
+  phone                 String
+  companyName           String
+  /// SIRET (France) ou numéro d'immatriculation de l'entreprise
+  siret                 String?
+  vatNumber             String?
+  line1                 String?
+  postalCode            String?
+  city                  String
+  country               String         @default("FR")
+  /// SALON | SHOP | ONLINE | MARKET | HOME | OTHER
+  salesChannel          String         @default("OTHER")
+  volumeEstimate        String?
+  message               String?
+  locale                String         @default("fr")
+  adminNotes            String?
+  /// Remise négociée : remplace le pourcentage du palier quand elle est renseignée
+  customDiscountPercent Int?
+  termsAcceptedAt       DateTime?
+  approvedAt            DateTime?
+  decisionReason        String?
+  /// Demande envoyée depuis un compte connecté (adresse e-mail déjà maîtrisée)
+  submittedByAccount    Boolean        @default(false)
+  /// Fiche publique « Où nous trouver » (le revendeur choisit d'apparaître)
+  showInLocator         Boolean        @default(false)
+  publicName            String?
+  publicAddress         String?
+  publicPostalCode      String?
+  publicCity            String?
+  publicPhone           String?
+  website               String?
+  instagram             String?
+  createdAt             DateTime       @default(now())
+  updatedAt             DateTime       @updatedAt
+
+  tenant Tenant @relation(fields: [tenantId], references: [id], onDelete: Cascade)
+  user   User?  @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  @@unique([tenantId, email])
+  @@index([tenantId, status])
 }

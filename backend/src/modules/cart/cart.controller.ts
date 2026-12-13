@@ -7,11 +7,11 @@ import { CartService } from './cart.service';
 
 class AddItemDto {
   @IsString() variantId!: string;
-  @IsInt() @Min(1) @Max(20) quantity!: number;
+  @IsInt() @Min(1) @Max(999) quantity!: number;
 }
 
 class SetQuantityDto {
-  @IsInt() @Min(0) @Max(20) quantity!: number;
+  @IsInt() @Min(0) @Max(999) quantity!: number;
 }
 
 class PromoDto {

@@ -25,6 +25,7 @@ export function presentOrder(order: FullOrder, opts: { admin?: boolean } = {}) {
     totalCents: order.totalCents,
     refundedCents: order.refundedCents,
     promoCode: order.promoCode,
+    reseller: order.resellerInfo,
     shippingMethodName: order.shippingMethodName,
     shippingAddress: order.shippingAddress,
     billingAddress: order.billingAddress,

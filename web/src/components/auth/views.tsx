@@ -564,6 +564,7 @@ export function ResetPasswordView({ audience }: { audience: Audience }) {
   const params = useSearchParams();
   const token = params.get('token') ?? '';
   const invite = params.get('invite') === '1';
+  const reseller = params.get('reseller') === '1';
   const [password, setPassword] = useState('');
   const [confirm, setConfirm] = useState('');
   const [done, setDone] = useState(false);
@@ -588,7 +589,7 @@ export function ResetPasswordView({ audience }: { audience: Audience }) {
   };
 
   return (
-    <AuthShell audience={audience} title={invite ? t('Bienvenue dans l’équipe', 'Welcome to the team') : t('Nouveau mot de passe', 'New password')} subtitle={invite ? t('Choisissez votre mot de passe pour activer votre accès.', 'Choose your password to activate your access.') : t('Choisissez un mot de passe solide que vous n’utilisez nulle part ailleurs.', 'Pick a strong password you don’t use anywhere else.')}>
+    <AuthShell audience={audience} title={reseller ? t('Bienvenue parmi nos revendeurs', 'Welcome, reseller') : invite ? t('Bienvenue dans l’équipe', 'Welcome to the team') : t('Nouveau mot de passe', 'New password')} subtitle={invite ? t('Choisissez votre mot de passe pour activer votre accès.', 'Choose your password to activate your access.') : t('Choisissez un mot de passe solide que vous n’utilisez nulle part ailleurs.', 'Pick a strong password you don’t use anywhere else.')}>
       {!token ? (
         <FormError message={t('Lien invalide ou incomplet. Demandez un nouveau lien.', 'Invalid or incomplete link. Please request a new one.')} />
       ) : done ? (

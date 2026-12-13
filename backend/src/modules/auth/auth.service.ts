@@ -398,6 +398,13 @@ export class AuthService {
     );
   }
 
+  /** Lien pour choisir (ou redéfinir) son mot de passe, envoyé dans un e-mail d'invitation */
+  async passwordLink(user: User, path: string, hours: number, extra = '') {
+    if (!user.tenantId) throw new BadRequestException('Compte sans boutique');
+    const token = await this.createToken(user.id, 'PASSWORD_RESET', hours);
+    return this.tenants.webUrl(user.tenantId, `${path}?token=${token}${extra}`);
+  }
+
   // ─── Double authentification (admin) ───────────────────────────────────────
 
   async setupTwoFactor(userId: string) {

@@ -3,12 +3,13 @@ import { ConfigService } from '@nestjs/config';
 import type { Tenant, TenantSettings } from '@prisma/client';
 import { PrismaService } from '../../prisma/prisma.service';
 import { deepMerge } from '../../common/utils';
+import { DEFAULT_RESELLER, ResellerSettings } from '../resellers/reseller.rules';
 import { DEFAULT_BOOKING, DEFAULT_CHECKOUT, DEFAULT_TAX, DEFAULT_THEME } from './tenant-defaults';
 
 const TTL_MS = 60_000;
 
-export type SettingsSection = 'branding' | 'theme' | 'shop' | 'checkout' | 'booking' | 'tax' | 'notifications' | 'vacation' | 'seo';
-export const SETTINGS_SECTIONS: SettingsSection[] = ['branding', 'theme', 'shop', 'checkout', 'booking', 'tax', 'notifications', 'vacation', 'seo'];
+export type SettingsSection = 'branding' | 'theme' | 'shop' | 'checkout' | 'booking' | 'tax' | 'notifications' | 'vacation' | 'seo' | 'reseller';
+export const SETTINGS_SECTIONS: SettingsSection[] = ['branding', 'theme', 'shop', 'checkout', 'booking', 'tax', 'notifications', 'vacation', 'seo', 'reseller'];
 
 export interface ResolvedSettings {
   branding: Record<string, any>;
@@ -20,6 +21,7 @@ export interface ResolvedSettings {
   notifications: { adminEmails?: string[]; senderName?: string; replyTo?: string | null } & Record<string, any>;
   vacation: { enabled: boolean; message?: Record<string, string>; until?: string } & Record<string, any>;
   seo: Record<string, any>;
+  reseller: ResellerSettings;
 }
 
 @Injectable()
@@ -73,6 +75,7 @@ export class TenantsService {
       notifications: (row.notifications as object) ?? {},
       vacation: deepMerge({ enabled: false }, (row.vacation as object) ?? {}),
       seo: (row.seo as object) ?? {},
+      reseller: deepMerge(DEFAULT_RESELLER, (row.reseller as object) ?? {}),
     };
     this.settingsCache.set(tenantId, { settings, at: Date.now() });
     return settings;

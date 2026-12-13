@@ -362,6 +362,51 @@ export const DEFAULT_EMAIL_TEMPLATES: DefaultTemplate[] = [
       en: { title: 'New review to moderate', body: '{{rating}}★ · {{productName}}' },
     },
   },
+  // ─── Revendeurs ───────────────────────────────────────────────────────────
+  {
+    key: 'reseller.received',
+    subject: { fr: 'Votre demande revendeur est bien arrivée', en: 'We received your reseller application' },
+    html: {
+      fr: `<h1>Demande reçue</h1><p>Bonjour {{reseller.firstName}}, merci pour votre intérêt. La demande de <strong>{{reseller.companyName}}</strong> est à l'étude : nous vous contacterons pour en discuter.</p>`,
+      en: `<h1>Application received</h1><p>Hi {{reseller.firstName}}, thank you for your interest. The application from <strong>{{reseller.companyName}}</strong> is being reviewed: we will contact you to discuss it.</p>`,
+    },
+  },
+  {
+    key: 'reseller.approved',
+    subject: { fr: 'Bienvenue parmi nos revendeurs !', en: 'Welcome to our resellers!' },
+    html: {
+      fr: `<h1>Votre accès revendeur est ouvert</h1><p>Bonjour {{reseller.firstName}}, <strong>{{reseller.companyName}}</strong> peut désormais commander à tarif professionnel.</p>{{#if needsPassword}}<p>Commencez par choisir votre mot de passe.</p>{{#button link}}Choisir mon mot de passe{{/button}}<p class="muted">Lien valable 72 heures. Au-delà, utilisez « Mot de passe oublié » sur la page de connexion.</p>{{else}}{{#button link}}Ouvrir mon espace revendeur{{/button}}{{/if}}`,
+      en: `<h1>Your reseller access is open</h1><p>Hi {{reseller.firstName}}, <strong>{{reseller.companyName}}</strong> can now order at trade prices.</p>{{#if needsPassword}}<p>Start by choosing your password.</p>{{#button link}}Choose my password{{/button}}<p class="muted">Valid for 72 hours. After that, use “Forgot password” on the sign-in page.</p>{{else}}{{#button link}}Open my reseller area{{/button}}{{/if}}`,
+    },
+  },
+  {
+    key: 'reseller.rejected',
+    subject: { fr: 'Votre demande revendeur', en: 'Your reseller application' },
+    html: {
+      fr: `<h1>Merci pour votre demande</h1><p>Bonjour {{reseller.firstName}}, nous ne pouvons pas donner suite à votre demande pour le moment.</p>{{#if reason}}<blockquote>{{reason}}</blockquote>{{/if}}<p>Vous pouvez nous écrire en répondant à cet e-mail.</p>`,
+      en: `<h1>Thank you for applying</h1><p>Hi {{reseller.firstName}}, we cannot accept your application for now.</p>{{#if reason}}<blockquote>{{reason}}</blockquote>{{/if}}<p>You can reply to this email to reach us.</p>`,
+    },
+  },
+  {
+    key: 'reseller.suspended',
+    subject: { fr: 'Votre accès revendeur est suspendu', en: 'Your reseller access is suspended' },
+    html: {
+      fr: `<h1>Accès suspendu</h1><p>Bonjour {{reseller.firstName}}, l'accès revendeur de <strong>{{reseller.companyName}}</strong> est suspendu.</p>{{#if reason}}<blockquote>{{reason}}</blockquote>{{/if}}<p>Vos commandes déjà payées sont honorées. Répondez à cet e-mail pour en parler.</p>`,
+      en: `<h1>Access suspended</h1><p>Hi {{reseller.firstName}}, the reseller access of <strong>{{reseller.companyName}}</strong> is suspended.</p>{{#if reason}}<blockquote>{{reason}}</blockquote>{{/if}}<p>Orders already paid will be honoured. Reply to this email to discuss it.</p>`,
+    },
+  },
+  {
+    key: 'admin.reseller.new',
+    subject: { fr: '🤝 Demande revendeur : {{reseller.companyName}}', en: '🤝 Reseller application: {{reseller.companyName}}' },
+    html: {
+      fr: `<p><strong>{{name}}</strong> — {{reseller.companyName}} ({{reseller.city}})</p><p>{{reseller.email}} · {{reseller.phone}}</p>{{#if reseller.message}}<blockquote>{{reseller.message}}</blockquote>{{/if}}{{#button adminUrl}}Étudier la demande{{/button}}`,
+      en: `<p><strong>{{name}}</strong> — {{reseller.companyName}} ({{reseller.city}})</p><p>{{reseller.email}} · {{reseller.phone}}</p>{{#if reseller.message}}<blockquote>{{reseller.message}}</blockquote>{{/if}}{{#button adminUrl}}Review the application{{/button}}`,
+    },
+    push: {
+      fr: { title: 'Demande revendeur', body: '{{reseller.companyName}} ({{reseller.city}})' },
+      en: { title: 'Reseller application', body: '{{reseller.companyName}} ({{reseller.city}})' },
+    },
+  },
   {
     key: 'admin.contact.new',
     subject: { fr: '✉️ Message de {{name}}', en: '✉️ Message from {{name}}' },

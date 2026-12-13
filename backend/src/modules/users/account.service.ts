@@ -167,7 +167,8 @@ export class AccountService {
       this.prisma.wishlistItem.findMany({ where: { userId }, include: { product: { select: { name: true, slug: true } } } }),
       this.prisma.notification.findMany({ where: { userId }, orderBy: { createdAt: 'desc' }, take: 200 }),
     ]);
-    return { exportedAt: new Date().toISOString(), profile: toPublicUser(user), addresses, orders, appointments, reviews, wishlist, notifications };
+    const reseller = await this.prisma.resellerProfile.findFirst({ where: { tenantId, userId }, omit: { adminNotes: true } });
+    return { exportedAt: new Date().toISOString(), profile: toPublicUser(user), addresses, orders, appointments, reviews, wishlist, notifications, reseller };
   }
 
   /**
@@ -199,6 +200,7 @@ export class AccountService {
       this.prisma.review.deleteMany({ where: { userId } }),
       this.prisma.cart.deleteMany({ where: { userId } }),
       this.prisma.newsletterSubscriber.deleteMany({ where: { tenantId, email: user.email } }),
+      this.prisma.resellerProfile.deleteMany({ where: { tenantId, OR: [{ userId }, { email: user.email }] } }),
       this.prisma.appointment.updateMany({ where: { tenantId, userId }, data: { customerName: 'Compte supprimé', customerEmail: '', customerPhone: null, customerNotes: null, inspirationUrls: [] } }),
       this.prisma.user.update({
         where: { id: userId },

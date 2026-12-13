@@ -55,6 +55,7 @@ const ADMIN_PERMISSION_BY_PREFIX: Record<string, string> = {
   'admin.stock': 'catalog',
   'admin.review': 'catalog',
   'admin.contact': 'customers',
+  'admin.reseller': 'customers',
 };
 
 @Injectable()

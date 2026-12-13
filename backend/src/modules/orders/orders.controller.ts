@@ -58,7 +58,7 @@ export class CheckoutController {
     if (!country) return [];
     const cart = await this.cart.resolve(tenantId, { userId: req.user?.id, token: req.headers['x-cart-token'] as string | undefined });
     const view = await this.cart.view(tenantId, cart, { userId: req.user?.id });
-    return this.shipping.quote(tenantId, { country, weightGrams: view.weightGrams, subtotalCents: view.subtotalAfterDiscountCents, freeShipping: view.freeShipping });
+    return this.shipping.quote(tenantId, { country, weightGrams: view.weightGrams, subtotalCents: view.subtotalAfterDiscountCents, freeShipping: view.freeShipping, thresholdCents: view.reseller?.shippingThresholdCents });
   }
 
   @Public()

@@ -16,7 +16,7 @@ import { BLOCK_TYPES } from './content.dto';
 type Block = { id: string; type: string; visible: boolean; data: Record<string, any> };
 
 /** Pages protégées : on peut les modifier mais pas les supprimer */
-const PROTECTED_SLUGS = new Set(['accueil', 'a-propos', 'contact', 'faq', 'mentions-legales', 'cgv', 'conditions-rendez-vous', 'confidentialite', 'cookies', 'livraison-retours']);
+const PROTECTED_SLUGS = new Set(['accueil', 'a-propos', 'contact', 'faq', 'mentions-legales', 'cgv', 'conditions-rendez-vous', 'confidentialite', 'cookies', 'livraison-retours', 'conditions-revendeur']);
 
 /** Retire les champs SEO vides à l'enregistrement : {} ou { fr: '' } ne remplacent jamais le titre par défaut */
 function compactSeo(seo: Record<string, unknown> | undefined | null): Record<string, unknown> {
@@ -113,6 +113,7 @@ export class ContentService {
       },
       booking: { location: s.booking.location, cancelNoticeHours: s.booking.cancelNoticeHours, minNoticeHours: s.booking.minNoticeHours, maxHorizonDays: s.booking.maxHorizonDays, requireAccount: s.booking.requireAccount },
       vacation: s.vacation.enabled ? { enabled: true, message: s.vacation.message ?? null, until: s.vacation.until ?? null } : { enabled: false },
+      reseller: { enabled: s.reseller.enabled, locator: s.reseller.enabled && s.reseller.locatorEnabled },
       banner: banner ? { id: banner.id, text: banner.text, link: banner.link } : null,
       menus: Object.fromEntries(menus.map((m) => [m.key, m.items])),
       seo: s.seo,
@@ -238,7 +239,10 @@ export class ContentService {
       this.prisma.service.findMany({ where: { tenantId: tenant.id, isActive: true }, select: { slug: true, updatedAt: true } }),
     ]);
     const base = await this.tenants.webUrl(tenant.id);
+    const { reseller } = await this.tenants.getSettings(tenant.id);
     const entries = [
+      ...(reseller.enabled ? [{ path: '/devenir-revendeur', updatedAt: new Date() }] : []),
+      ...(reseller.enabled && reseller.locatorEnabled ? [{ path: '/ou-nous-trouver', updatedAt: new Date() }] : []),
       { path: '/', updatedAt: new Date() },
       ...pages.filter((p) => p.type !== 'HOME').map((p) => ({ path: `/${p.slug}`, updatedAt: p.updatedAt })),
       ...(this.tenants.isModuleEnabled(tenant, 'shop') ? [{ path: '/boutique', updatedAt: new Date() }, ...categories.map((c) => ({ path: `/boutique/categorie/${c.slug}`, updatedAt: c.updatedAt })), ...products.map((p) => ({ path: `/boutique/${p.slug}`, updatedAt: p.updatedAt }))] : []),
