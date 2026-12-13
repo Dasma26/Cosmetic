@@ -42,7 +42,7 @@ export function LocatorPage() {
   return (
     <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 sm:py-12">
       <motion.div initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} className="text-center">
-        <h1 className="text-4xl font-semibold">{t('Où nous trouver', 'Where to find us')}</h1>
+        <h1 className="text-2xl font-semibold sm:text-3xl">{t('Où nous trouver', 'Where to find us')}</h1>
         <p className="mt-2 text-muted">{t('Les salons et boutiques qui proposent nos soins.', 'Salons and shops that stock our products.')}</p>
       </motion.div>
       <SearchInput className="mx-auto mt-6 max-w-md" value={search} onChange={setSearch} placeholder={t('Ville ou code postal…', 'City or postcode…')} />
@@ -66,7 +66,7 @@ export function LocatorPage() {
                     <div className="flex items-start gap-3">
                       <span className="grid h-11 w-11 shrink-0 place-items-center rounded-2xl bg-primary/12 text-primary"><Store className="h-5 w-5" /></span>
                       <div className="min-w-0">
-                        <h2 className="break-words text-lg font-semibold leading-snug">{p.name}</h2>
+                        <h2 className="break-words text-base font-semibold leading-snug">{p.name}</h2>
                         {CHANNELS[p.channel] && p.channel !== 'OTHER' && <p className="text-xs text-muted">{t(CHANNELS[p.channel].fr, CHANNELS[p.channel].en)}</p>}
                       </div>
                     </div>

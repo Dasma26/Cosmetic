@@ -32,7 +32,7 @@ export function ResellerProgramPage() {
     return (
       <div className="mx-auto max-w-xl px-4 py-20 text-center">
         <Handshake className="mx-auto mb-4 h-12 w-12 text-primary" />
-        <h1 className="text-3xl font-semibold">{t('Les inscriptions revendeurs sont fermées', 'Reseller applications are closed')}</h1>
+        <h1 className="text-2xl font-semibold">{t('Les inscriptions revendeurs sont fermées', 'Reseller applications are closed')}</h1>
         <p className="mt-3 text-muted">{t('Contactez-nous pour toute question.', 'Contact us with any question.')}</p>
         <Link href="/contact" className="btn btn-primary mt-6">{t('Nous contacter', 'Contact us')}</Link>
       </div>
@@ -63,25 +63,25 @@ function Content({ program }: { program: Program }) {
       <section className="relative bg-surface">
         <motion.div aria-hidden className="pointer-events-none absolute -left-24 -top-24 h-72 w-72 rounded-full bg-primary/15 blur-3xl" animate={{ x: [0, 40, 0], y: [0, 24, 0] }} transition={{ duration: 12, repeat: Infinity, ease: 'easeInOut' }} />
         <motion.div aria-hidden className="pointer-events-none absolute -bottom-28 -right-20 h-80 w-80 rounded-full bg-primary/10 blur-3xl" animate={{ x: [0, -36, 0], y: [0, -20, 0] }} transition={{ duration: 14, repeat: Infinity, ease: 'easeInOut' }} />
-        <div className="relative mx-auto max-w-4xl px-4 py-12 text-center sm:px-6 sm:py-20">
+        <div className="relative mx-auto max-w-4xl px-4 py-7 text-center sm:px-6 sm:py-14">
           <motion.span initial={{ opacity: 0, scale: 0.8 }} animate={{ opacity: 1, scale: 1 }} className="chip border-primary/30 bg-canvas text-primary">
             <Handshake className="mr-1 h-3.5 w-3.5" />
             {t('Programme revendeurs', 'Reseller programme')}
           </motion.span>
-          <motion.h1 initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.08 }} className="mt-4 text-4xl font-semibold sm:text-5xl">
+          <motion.h1 initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.08 }} className="mt-3 text-[1.65rem] font-semibold leading-tight sm:text-4xl">
             {t('Devenez revendeur', 'Become a reseller')}
           </motion.h1>
-          <motion.p initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.16 }} className="mx-auto mt-4 max-w-2xl text-muted sm:text-lg">
+          <motion.p initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.16 }} className="mx-auto mt-2 max-w-2xl text-sm text-muted sm:mt-3 sm:text-base">
             {L(program.intro)}
           </motion.p>
-          <motion.div initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.24 }} className="mt-7 flex flex-col justify-center gap-3 sm:flex-row">
-            <Button icon={Send} className="!py-3.5" onClick={() => scrollTo('demande')}>{t('Faire ma demande', 'Apply now')}</Button>
-            <Button variant="outline" icon={ArrowDown} className="!py-3.5" onClick={() => scrollTo('simulateur')}>{t('Simuler mes tarifs', 'Estimate my prices')}</Button>
+          <motion.div initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.24 }} className="mt-5 grid grid-cols-2 gap-2 sm:flex sm:justify-center sm:gap-3">
+            <Button icon={Send} className="!px-2 !text-[13px] sm:!px-5 sm:!text-sm" onClick={() => scrollTo('demande')}>{t('Faire ma demande', 'Apply now')}</Button>
+            <Button variant="outline" icon={ArrowDown} className="!px-2 !text-[13px] sm:!px-5 sm:!text-sm" onClick={() => scrollTo('simulateur')}>{t('Simuler mes tarifs', 'Estimate my prices')}</Button>
           </motion.div>
-          <ul className="mt-8 flex flex-wrap justify-center gap-2">
+          <ul className="mt-5 flex flex-wrap justify-center gap-1.5 sm:gap-2">
             {conditions.map((c, i) => (
-              <motion.li key={c.label} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 + i * 0.06 }} className="flex items-center gap-2 rounded-full border border-line bg-canvas px-3.5 py-2 text-sm">
-                <c.icon className="h-4 w-4 shrink-0 text-primary" />
+              <motion.li key={c.label} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.3 + i * 0.06 }} className="flex items-center gap-1.5 rounded-full border border-line bg-canvas px-2.5 py-1.5 text-xs sm:px-3.5 sm:text-sm">
+                <c.icon className="h-3.5 w-3.5 shrink-0 text-primary" />
                 {c.label}
               </motion.li>
             ))}
@@ -92,19 +92,19 @@ function Content({ program }: { program: Program }) {
       <Simulator program={program} />
 
       {/* Avantages */}
-      <section className="mx-auto max-w-6xl px-4 py-10 sm:px-6 sm:py-14">
-        <h2 className="text-center text-2xl font-semibold sm:text-3xl">{t('Vos avantages', 'What you get')}</h2>
-        <div className="mt-7 grid gap-3 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
+      <section className="mx-auto max-w-6xl px-4 py-7 sm:px-6 sm:py-12">
+        <h2 className="text-center text-lg font-semibold sm:text-2xl">{t('Vos avantages', 'What you get')}</h2>
+        <div className="mt-4 grid gap-2.5 sm:mt-6 sm:grid-cols-2 sm:gap-4 lg:grid-cols-3">
           {program.advantages.map((a, i) => {
             const Icon = ICONS[a.icon] ?? BadgeCheck;
             return (
-              <motion.article key={i} {...appear(i)} whileHover={{ y: -5 }} className="card group relative overflow-hidden p-5">
+              <motion.article key={i} {...appear(i)} whileHover={{ y: -5 }} className="card group relative overflow-hidden p-4">
                 <span aria-hidden className="absolute -right-8 -top-8 h-24 w-24 rounded-full bg-primary/8 transition-transform duration-500 group-hover:scale-150" />
-                <span className="relative grid h-12 w-12 place-items-center rounded-2xl bg-primary/12 text-primary transition-transform duration-300 group-hover:rotate-6">
-                  <Icon className="h-6 w-6" />
+                <span className="relative grid h-9 w-9 place-items-center rounded-xl bg-primary/12 text-primary transition-transform duration-300 group-hover:rotate-6">
+                  <Icon className="h-4.5 w-4.5" />
                 </span>
-                <h3 className="relative mt-4 text-lg font-semibold">{L(a.title)}</h3>
-                <p className="relative mt-1 text-sm text-muted">{L(a.text)}</p>
+                <h3 className="relative mt-2.5 text-[15px] font-semibold">{L(a.title)}</h3>
+                <p className="relative mt-1 text-[13px] text-muted sm:text-sm">{L(a.text)}</p>
               </motion.article>
             );
           })}
@@ -113,15 +113,15 @@ function Content({ program }: { program: Program }) {
 
       {/* Étapes */}
       <section className="bg-surface">
-        <div className="mx-auto max-w-5xl px-4 py-10 sm:px-6 sm:py-14">
-          <h2 className="text-center text-2xl font-semibold sm:text-3xl">{t('Comment ça marche', 'How it works')}</h2>
-          <ol className="mt-7 grid gap-3 md:grid-cols-4 md:gap-4">
+        <div className="mx-auto max-w-5xl px-4 py-7 sm:px-6 sm:py-12">
+          <h2 className="text-center text-lg font-semibold sm:text-2xl">{t('Comment ça marche', 'How it works')}</h2>
+          <ol className="mt-4 grid gap-2.5 sm:mt-6 md:grid-cols-4 md:gap-4">
             {steps.map(([title, text], i) => (
-              <motion.li key={title} {...appear(i)} className="card flex gap-4 p-4 md:flex-col md:gap-3 md:p-5">
-                <span className="grid h-10 w-10 shrink-0 place-items-center rounded-full bg-primary font-semibold text-on-primary">{i + 1}</span>
+              <motion.li key={title} {...appear(i)} className="card flex gap-3 p-3.5 md:flex-col md:p-4">
+                <span className="grid h-8 w-8 shrink-0 place-items-center rounded-full bg-primary text-sm font-semibold text-on-primary">{i + 1}</span>
                 <div>
-                  <h3 className="font-semibold">{title}</h3>
-                  <p className="mt-0.5 text-sm text-muted">{text}</p>
+                  <h3 className="text-sm font-semibold">{title}</h3>
+                  <p className="mt-0.5 text-[13px] text-muted">{text}</p>
                 </div>
               </motion.li>
             ))}
@@ -147,9 +147,10 @@ function Simulator({ program }: { program: Program }) {
   const discount = Math.round((publicTotal * r.percent) / 100);
 
   return (
-    <section id="simulateur" className="mx-auto max-w-5xl scroll-mt-20 px-4 py-10 sm:px-6 sm:py-14">
-      <h2 className="text-center text-2xl font-semibold sm:text-3xl">{t('Plus vous commandez, plus vous économisez', 'The more you order, the more you save')}</h2>
-      <div className="-mx-4 mt-7 flex snap-x gap-3 overflow-x-auto px-4 pb-2 pt-1 scrollbar-none sm:mx-0 sm:grid sm:grid-cols-3 sm:overflow-visible sm:px-0">
+    <section id="simulateur" className="mx-auto max-w-5xl scroll-mt-20 px-4 py-6 sm:px-6 sm:py-12">
+      <h2 className="text-center text-lg font-semibold leading-snug sm:text-2xl">{t('Plus vous commandez, plus vous économisez', 'The more you order, the more you save')}</h2>
+      {/* Tous les paliers sur une seule ligne, quel que soit leur nombre : le texte suit la largeur de chaque carte */}
+      <div className={cx('mt-4 grid sm:gap-3', program.tiers.length > 4 ? 'gap-1' : 'gap-2')} style={{ gridTemplateColumns: `repeat(${program.tiers.length}, minmax(0, 1fr))` }}>
         {program.tiers.map((tier, i) => {
           const active = r.active && r.tier?.id === tier.id;
           return (
@@ -157,51 +158,52 @@ function Simulator({ program }: { program: Program }) {
               key={tier.id}
               type="button"
               {...appear(i)}
-              whileTap={{ scale: 0.97 }}
+              whileTap={{ scale: 0.96 }}
               onClick={() => setQty(Math.max(tier.minQty, minQty))}
-              className={cx('relative min-w-[68%] shrink-0 snap-center overflow-hidden rounded-[var(--r-card)] border p-5 text-center transition-colors sm:min-w-0', active ? 'border-primary bg-primary text-on-primary shadow-xl' : 'border-line bg-canvas hover:border-primary/50')}
+              aria-pressed={active}
+              className={cx('relative min-w-0 rounded-2xl border px-1 py-2.5 text-center transition-colors [container-type:inline-size] sm:py-4', active ? 'border-primary bg-primary text-on-primary shadow-lg' : 'border-line bg-canvas hover:border-primary/50')}
             >
-              <span className="block text-sm font-medium uppercase tracking-[0.18em] opacity-80">{L(tier.name)}</span>
-              <span className="mt-2 block font-heading text-5xl font-semibold">−{tier.percent}%</span>
-              <span className="mt-2 block text-sm opacity-80">{t(`dès ${tier.minQty} articles`, `from ${tier.minQty} items`)}</span>
-              {active && <motion.span layoutId="tier-check" className="absolute right-3 top-3 grid h-6 w-6 place-items-center rounded-full bg-on-primary text-primary"><Check className="h-4 w-4" /></motion.span>}
+              <span className={cx('block truncate text-[clamp(0.5rem,11cqw,0.75rem)] font-semibold uppercase opacity-80', program.tiers.length > 4 ? 'tracking-normal' : 'tracking-[0.08em]')}>{L(tier.name)}</span>
+              <span className="mt-1 block whitespace-nowrap font-heading text-[clamp(0.9rem,25cqw,1.9rem)] font-semibold leading-none">−{tier.percent}%</span>
+              <span className="mt-1.5 block text-[clamp(0.55rem,11cqw,0.75rem)] leading-tight opacity-80">{t(`dès ${tier.minQty} art.`, `from ${tier.minQty} pcs`)}</span>
+              {active && <motion.span layoutId="tier-check" className="absolute -right-1 -top-1.5 grid h-4 w-4 place-items-center rounded-full bg-on-primary text-primary shadow ring-1 ring-primary sm:h-5 sm:w-5"><Check className="h-3 w-3" /></motion.span>}
             </motion.button>
           );
         })}
       </div>
 
-      <motion.div {...appear(1)} className="card mt-4 p-5 sm:p-7">
-        <div className="flex flex-wrap items-center justify-between gap-3">
-          <label htmlFor="sim-qty" className="font-medium">{t('Ma commande', 'My order')}</label>
-          <div className="inline-flex rounded-full border border-line p-1 text-sm">
+      <motion.div {...appear(1)} className="card mt-3 p-4 sm:mt-4 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2">
+          <label htmlFor="sim-qty" className="text-sm font-medium">{t('Ma commande', 'My order')}</label>
+          <div className="inline-flex rounded-full border border-line p-0.5 text-xs sm:text-sm">
             {[true, false].map((v) => (
-              <button key={String(v)} type="button" onClick={() => setFirst(v)} className={cx('rounded-full px-3 py-1.5 font-medium transition-colors', first === v ? 'bg-primary text-on-primary' : 'text-muted')}>
+              <button key={String(v)} type="button" onClick={() => setFirst(v)} className={cx('rounded-full px-2.5 py-1.5 font-medium transition-colors sm:px-3', first === v ? 'bg-primary text-on-primary' : 'text-muted')}>
                 {v ? t('La première', 'First one') : t('Les suivantes', 'Next ones')}
               </button>
             ))}
           </div>
         </div>
-        <p className="mt-4 text-center">
-          <span className="font-heading text-4xl font-semibold text-primary">{qty}</span> <span className="text-muted">{t('articles', 'items')}</span>
+        <p className="mt-2 text-center">
+          <span className="font-heading text-2xl font-semibold text-primary sm:text-3xl">{qty}</span> <span className="text-sm text-muted">{t('articles', 'items')}</span>
         </p>
-        <input id="sim-qty" type="range" min={1} max={max} value={qty} onChange={(e) => setQty(Number(e.target.value))} className="mt-2 w-full accent-[var(--c-primary)]" />
+        <input id="sim-qty" type="range" min={1} max={max} value={qty} onChange={(e) => setQty(Number(e.target.value))} className="mt-1 w-full accent-[var(--c-primary)]" />
         <AnimatePresence mode="wait">
-          <motion.div key={`${r.active}-${r.percent}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} className={cx('mt-4 rounded-2xl p-4 text-center', r.active ? 'bg-ok/10' : 'bg-soft')}>
+          <motion.div key={`${r.active}-${r.percent}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} className={cx('mt-2 rounded-2xl p-3 text-center', r.active ? 'bg-ok/10' : 'bg-soft')}>
             {r.active ? (
               <>
-                <p className="text-lg font-semibold text-ok">{t(`Remise de ${r.percent} %`, `${r.percent}% off`)}</p>
+                <p className="text-base font-semibold text-ok">{t(`Remise de ${r.percent} %`, `${r.percent}% off`)}</p>
                 {program.averagePriceCents > 0 && (
-                  <p className="mt-1 text-sm text-muted">
+                  <p className="mt-0.5 text-xs text-muted sm:text-sm">
                     {t('Soit environ', 'About')} <strong className="text-ink">{money(publicTotal - discount)}</strong> {t('au lieu de', 'instead of')} <s>{money(publicTotal)}</s> · {t('vous économisez', 'you save')} <strong className="text-ok">{money(discount)}</strong>
                   </p>
                 )}
               </>
             ) : (
-              <p className="font-medium">{t(`Encore ${minQty - qty} article(s) pour atteindre le minimum revendeur.`, `${minQty - qty} more item(s) to reach the reseller minimum.`)}</p>
+              <p className="text-sm font-medium">{t(`Encore ${minQty - qty} article(s) pour atteindre le minimum revendeur.`, `${minQty - qty} more item(s) to reach the reseller minimum.`)}</p>
             )}
           </motion.div>
         </AnimatePresence>
-        {program.averagePriceCents > 0 && <p className="mt-3 text-center text-xs text-muted">{t(`Estimation sur un prix public moyen de ${money(program.averagePriceCents)} par article, hors livraison.`, `Estimate based on an average retail price of ${money(program.averagePriceCents)} per item, shipping not included.`)}</p>}
+        {program.averagePriceCents > 0 && <p className="mt-2 text-center text-[11px] leading-snug text-muted sm:text-xs">{t(`Estimation sur un prix public moyen de ${money(program.averagePriceCents)} par article, hors livraison.`, `Estimate based on an average retail price of ${money(program.averagePriceCents)} per item, shipping not included.`)}</p>}
       </motion.div>
     </section>
   );
@@ -218,8 +220,8 @@ function Application({ program }: { program: Program }) {
   const profile = mine.data?.profile ?? null;
 
   return (
-    <section id="demande" className="mx-auto max-w-2xl scroll-mt-20 px-4 py-10 sm:px-6 sm:py-14">
-      <h2 className="text-center text-2xl font-semibold sm:text-3xl">{t('Ma demande', 'My application')}</h2>
+    <section id="demande" className="mx-auto max-w-2xl scroll-mt-20 px-4 py-7 sm:px-6 sm:py-12">
+      <h2 className="text-center text-lg font-semibold sm:text-2xl">{t('Ma demande', 'My application')}</h2>
       {status === 'loading' || (mine.isLoading && mine.fetchStatus !== 'idle') ? (
         <PageLoader />
       ) : isAdmin ? (
@@ -227,7 +229,7 @@ function Application({ program }: { program: Program }) {
       ) : profile && profile.status !== 'REJECTED' ? (
         <motion.div {...appear()} className="card mt-6 p-6 text-center">
           {profile.status === 'APPROVED' ? <BadgeCheck className="mx-auto h-12 w-12 text-ok" /> : <Clock className="mx-auto h-12 w-12 text-primary" />}
-          <p className="mt-3 text-lg font-semibold">
+          <p className="mt-3 text-base font-semibold">
             {profile.status === 'APPROVED' ? t('Vous êtes déjà revendeur', 'You are already a reseller') : profile.status === 'PENDING' ? t('Votre demande est à l’étude', 'Your application is being reviewed') : t('Votre accès revendeur est suspendu', 'Your reseller access is suspended')}
           </p>
           <p className="mt-1 text-sm text-muted">{profile.companyName}</p>
@@ -286,7 +288,7 @@ function ApplyForm({ program }: { program: Program }) {
         <motion.span initial={{ scale: 0 }} animate={{ scale: 1 }} transition={{ type: 'spring', stiffness: 260, damping: 14, delay: 0.1 }} className="mx-auto grid h-16 w-16 place-items-center rounded-full bg-ok/15 text-ok">
           <Check className="h-8 w-8" />
         </motion.span>
-        <p className="mt-4 text-xl font-semibold">{t('Demande envoyée', 'Application sent')}</p>
+        <p className="mt-4 text-lg font-semibold">{t('Demande envoyée', 'Application sent')}</p>
         <p className="mt-2 text-sm text-muted">{t('Merci ! Nous vous contacterons pour en discuter. Surveillez vos e-mails.', 'Thank you! We will contact you to discuss it. Check your inbox.')}</p>
         <Link href="/boutique" className="btn btn-outline mt-5">{t('Voir la boutique', 'Visit the shop')}</Link>
       </motion.div>

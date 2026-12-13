@@ -209,14 +209,14 @@ function Margins({ rules }: { rules: ResellerRules }) {
           <li key={v.id} className="min-w-0 rounded-2xl border border-line p-3">
             <Link href={`/admin/produits/${v.productId}`} className="block truncate text-sm font-semibold hover:text-primary">{[...new Set([L(v.productName), L(v.variantName), v.volume].filter(Boolean))].join(' · ')}</Link>
             <p className="text-xs text-muted">{t('Public', 'Retail')} {money(v.priceCents)} · {v.costCents != null ? `${t('coût', 'cost')} ${money(v.costCents)}` : t('coût non renseigné', 'no cost price')}</p>
-            <div className="mt-2 flex gap-1.5 overflow-x-auto scrollbar-none">
+            <div className="mt-2 grid gap-1" style={{ gridTemplateColumns: `repeat(${Math.max(tiers.length, 1)}, minmax(0, 1fr))` }}>
               {tiers.map((tier) => {
                 const m = v.costCents != null ? margin(v, tier.percent) : null;
                 return (
-                  <span key={tier.id} className={cx('min-w-[4.5rem] flex-1 rounded-xl px-1.5 py-1.5 text-center', m == null ? 'bg-soft' : m < rules.minMarginPercent ? 'bg-bad/12' : 'bg-ok/12')}>
-                    <span className="block text-[11px] text-muted">−{tier.percent} %</span>
-                    <span className="block text-sm font-semibold">{money(Math.round(v.priceCents * (1 - tier.percent / 100)))}</span>
-                    <span className={cx('block text-[11px] font-medium', m == null ? 'text-muted' : m < rules.minMarginPercent ? 'text-bad' : 'text-ok')}>{m == null ? '—' : t(`marge ${m} %`, `${m}% margin`)}</span>
+                  <span key={tier.id} className={cx('min-w-0 rounded-xl px-0.5 py-1.5 text-center [container-type:inline-size]', m == null ? 'bg-soft' : m < rules.minMarginPercent ? 'bg-bad/12' : 'bg-ok/12')}>
+                    <span className="block text-[clamp(0.55rem,14cqw,0.7rem)] text-muted">−{tier.percent} %</span>
+                    <span className="block whitespace-nowrap text-[clamp(0.6rem,17cqw,0.875rem)] font-semibold">{money(Math.round(v.priceCents * (1 - tier.percent / 100)))}</span>
+                    <span className={cx('block text-[clamp(0.55rem,14cqw,0.7rem)] font-medium leading-tight', m == null ? 'text-muted' : m < rules.minMarginPercent ? 'text-bad' : 'text-ok')}>{m == null ? '—' : t(`marge ${m} %`, `${m}% margin`)}</span>
                   </span>
                 );
               })}

@@ -105,6 +105,14 @@ export function ResellerSpace() {
     );
   }
 
+  const tabs = [
+    { key: 'order' as const, label: t('Commander', 'Order'), icon: ShoppingCart },
+    { key: 'history' as const, label: t('Historique', 'History'), icon: Repeat },
+    { key: 'kit' as const, label: t('Kit de vente', 'Sales kit'), icon: Images },
+    { key: 'preview' as const, label: t('Nouveautés', 'Coming soon'), icon: Sparkles },
+    { key: 'profile' as const, label: t('Ma fiche', 'My details'), icon: Store },
+  ];
+
   return (
     <>
       <PageHeader eyebrow={t('Revendeur', 'Reseller')} title={profile.companyName} description={rules.firstOrder ? t(`Première commande : dès ${rules.minQty} articles.`, `First order: from ${rules.minQty} items.`) : t(`Vos commandes : dès ${rules.minQty} articles.`, `Your orders: from ${rules.minQty} items.`)} />
@@ -122,17 +130,17 @@ export function ResellerSpace() {
           </motion.div>
         ))}
       </dl>
-      <Tabs
-        value={tab}
-        onChange={setTab}
-        tabs={[
-          { key: 'order', label: t('Commander', 'Order'), icon: ShoppingCart },
-          { key: 'history', label: t('Historique', 'History'), icon: Repeat },
-          { key: 'kit', label: t('Kit de vente', 'Sales kit'), icon: Images },
-          { key: 'preview', label: t('Nouveautés', 'Coming soon'), icon: Sparkles },
-          { key: 'profile', label: t('Ma fiche', 'My details'), icon: Store },
-        ]}
-      />
+      {/* Sur téléphone, les cinq rubriques tiennent sur une ligne, sans défilement */}
+      <nav className="grid grid-cols-5 gap-1 sm:hidden">
+        {tabs.map((item) => (
+          <button key={item.key} type="button" onClick={() => setTab(item.key)} aria-current={tab === item.key ? 'page' : undefined} className={cx('relative flex min-w-0 flex-col items-center gap-1 rounded-2xl px-0.5 py-2 transition-colors', tab === item.key ? 'text-on-primary' : 'text-muted')}>
+            {tab === item.key && <motion.span layoutId="reseller-tab" className="absolute inset-0 rounded-2xl bg-primary" />}
+            <item.icon className="relative h-4 w-4" />
+            <span className="relative text-center text-[10px] font-medium leading-tight">{item.label}</span>
+          </button>
+        ))}
+      </nav>
+      <Tabs className="hidden sm:block" value={tab} onChange={setTab} tabs={tabs} />
       <motion.div key={tab} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="mt-4">
         {tab === 'order' && <OrderPad rules={rules} customPercent={profile.customDiscountPercent} />}
         {tab === 'history' && <History onOrder={() => setTab('order')} />}
