@@ -3,7 +3,7 @@
 import Link from 'next/link';
 import { useEffect, useState, type FormEvent, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
-import { ChevronDown, ChevronLeft, ChevronRight, Clock, Flower2, Gem, Gift, Headset, Heart, Leaf, Droplet, Send, ShieldCheck, Sparkles, Star, Sun, Truck, X, type LucideIcon } from 'lucide-react';
+import { ChevronDown, ChevronLeft, ChevronRight, Clock, Compass, Flower2, FlaskConical, Gem, Gift, GraduationCap, Headset, Heart, Leaf, Droplet, Scissors, Send, ShieldCheck, Sparkles, Star, Sun, Truck, X, type LucideIcon } from 'lucide-react';
 import { api, errorMessage } from '@/lib/api';
 import { cx } from '@/lib/format';
 import { sanitizeHtml } from '@/lib/sanitize';
@@ -26,6 +26,10 @@ export const ICON_MAP: Record<string, LucideIcon> = {
   gift: Gift,
   flower: Flower2,
   sun: Sun,
+  flask: FlaskConical,
+  scissors: Scissors,
+  graduation: GraduationCap,
+  compass: Compass,
 };
 export const IconByName = ({ name, className }: { name?: string; className?: string }) => {
   const Icon = (name && ICON_MAP[name]) || Sparkles;

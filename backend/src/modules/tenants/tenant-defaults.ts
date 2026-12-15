@@ -1,5 +1,6 @@
 import type { Prisma, PrismaClient } from '@prisma/client';
 import { DEFAULT_EMAIL_TEMPLATES } from '../notifications/default-templates';
+import { ABOUT_BLOCKS, ABOUT_SEO } from './about-story';
 import { RESELLER_TERMS_SLUG, RESELLER_TERMS_TITLE, resellerTermsHtml } from '../resellers/reseller-terms';
 
 /**
@@ -273,17 +274,8 @@ export async function bootstrapTenant(
       title: { fr: 'À propos', en: 'About' },
       status: 'PUBLISHED',
       publishedAt: new Date(),
-      blocks: [
-        {
-          id: 'story',
-          type: 'richText',
-          visible: true,
-          data: {
-            title: { fr: 'Notre histoire', en: 'Our story' },
-            html: { fr: '<p>Racontez ici l’histoire de la marque et de la fabrication artisanale.</p>', en: '<p>Tell the story of the brand and its handmade production here.</p>' },
-          },
-        },
-      ],
+      seo: ABOUT_SEO,
+      blocks: ABOUT_BLOCKS,
     },
   });
   for (const lp of LEGAL_PAGES) {

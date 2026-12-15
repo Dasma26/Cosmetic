@@ -35,6 +35,7 @@ export const BLOCK_TYPES = [
   'videos',
   'cta',
   'contact',
+  'story',
 ] as const;
 
 export class BlockDto {

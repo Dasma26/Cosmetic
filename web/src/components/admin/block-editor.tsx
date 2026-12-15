@@ -16,7 +16,7 @@ import { parseVideo } from '@/lib/video';
 import { uploadVideo, VIDEO_ACCEPT, VIDEO_MAX_BYTES } from '@/lib/video-upload';
 import { moveItem, updateAt } from './bits';
 
-export type BlockType = 'hero' | 'benefits' | 'collection' | 'ritual' | 'services' | 'newsletter' | 'reassurance' | 'richText' | 'image' | 'gallery' | 'faq' | 'testimonials' | 'videos' | 'cta' | 'contact';
+export type BlockType = 'hero' | 'benefits' | 'collection' | 'ritual' | 'services' | 'newsletter' | 'reassurance' | 'richText' | 'image' | 'gallery' | 'faq' | 'testimonials' | 'videos' | 'cta' | 'contact' | 'story';
 
 export interface Block {
   id: string;
@@ -35,7 +35,7 @@ type Fld =
   | { key: string; kind: 'video'; label: string; hint?: string }
   | { key: string; kind: 'list'; label: string; itemLabel: string; fields: Fld[] };
 
-const ICONS = ['drop', 'leaf', 'sparkles', 'diamond', 'heart', 'shield', 'truck', 'headset', 'star', 'gift', 'flower', 'sun'];
+const ICONS = ['drop', 'leaf', 'sparkles', 'diamond', 'heart', 'shield', 'truck', 'headset', 'star', 'gift', 'flower', 'sun', 'flask', 'scissors', 'graduation', 'compass'];
 type T = (fr: string, en: string) => string;
 
 export const blockMeta = (t: T): Record<BlockType, { label: string; hint: string; fields: Fld[] }> => {
@@ -56,6 +56,7 @@ export const blockMeta = (t: T): Record<BlockType, { label: string; hint: string
     services: { label: t('Prestations', 'Services'), hint: t('Présentation des rendez-vous', 'Appointments teaser'), fields: [{ key: 'title', kind: 'localized', label: t('Titre', 'Title') }, { key: 'cta', kind: 'cta', label: t('Bouton', 'Button') }] },
     newsletter: { label: 'Newsletter', hint: t("Formulaire d'inscription", 'Signup form'), fields: [{ key: 'title', kind: 'localized', label: t('Titre', 'Title') }, { key: 'text', kind: 'localized', label: t('Texte', 'Text'), multi: true }] },
     reassurance: { label: t('Réassurance', 'Reassurance'), hint: t('Pastilles de confiance', 'Trust badges'), fields: [{ key: 'items', kind: 'list', label: t('Pastilles', 'Badges'), itemLabel: t('Pastille', 'Badge'), fields: [iconField(), { key: 'label', kind: 'localized', label: t('Libellé', 'Label') }] }] },
+    story: { label: t('Notre histoire', 'Our story'), hint: t('Récit en chapitres (frise), citation et bouton final', 'Chaptered story (timeline), quote and closing button'), fields: [{ key: 'eyebrow', kind: 'localized', label: t('Sur-titre', 'Eyebrow') }, { key: 'title', kind: 'localized', label: t('Titre', 'Title') }, { key: 'intro', kind: 'localized', label: t('Introduction', 'Introduction'), multi: true }, { key: 'facts', kind: 'list', label: t('Points forts (3 conseillés)', 'Highlights (3 recommended)'), itemLabel: t('Point', 'Item'), fields: [iconField(), { key: 'title', kind: 'localized', label: t('Titre', 'Title') }, { key: 'text', kind: 'localized', label: t('Texte', 'Text'), multi: true }] }, { key: 'chapters', kind: 'list', label: t('Chapitres', 'Chapters'), itemLabel: t('Chapitre', 'Chapter'), fields: [iconField(), { key: 'kicker', kind: 'localized', label: t('Étiquette (ex. « Le déclic »)', 'Label (e.g. “The spark”)') }, { key: 'title', kind: 'localized', label: t('Titre', 'Title') }, { key: 'text', kind: 'localized', label: t('Texte (sautez une ligne pour un nouveau paragraphe)', 'Text (leave a blank line for a new paragraph)'), multi: true }, { key: 'imageUrl', kind: 'image', label: t('Photo (facultative)', 'Photo (optional)') }] }, { key: 'quote', kind: 'localized', label: t('Citation', 'Quote'), multi: true }, { key: 'quoteAuthor', kind: 'localized', label: t('Signature de la citation', 'Quote signature') }, { key: 'closingTitle', kind: 'localized', label: t('Titre de conclusion', 'Closing title') }, { key: 'closingText', kind: 'localized', label: t('Texte de conclusion', 'Closing text'), multi: true }, { key: 'cta', kind: 'cta', label: t('Bouton principal', 'Main button') }, { key: 'cta2', kind: 'cta', label: t('Second bouton', 'Second button') }] },
     richText: { label: t('Texte libre', 'Rich text'), hint: t('Titre et paragraphes (HTML simple)', 'Title and paragraphs (simple HTML)'), fields: [{ key: 'title', kind: 'localized', label: t('Titre', 'Title') }, { key: 'html', kind: 'localized', label: t('Contenu (HTML : <p>, <strong>, <a>…)', 'Content (HTML: <p>, <strong>, <a>…)'), multi: true }] },
     image: { label: t('Image', 'Image'), hint: t('Une photo avec légende', 'A photo with caption'), fields: [{ key: 'imageUrl', kind: 'image', label: t('Photo', 'Photo') }, { key: 'caption', kind: 'localized', label: t('Légende', 'Caption') }] },
     gallery: { label: t('Galerie', 'Gallery'), hint: t('Réalisations (galerie du site)', 'Work gallery'), fields: [{ key: 'title', kind: 'localized', label: t('Titre', 'Title') }, { key: 'limit', kind: 'number', label: t('Nombre de photos', 'Photos'), min: 3, max: 24 }] },
@@ -67,7 +68,7 @@ export const blockMeta = (t: T): Record<BlockType, { label: string; hint: string
   };
 };
 
-const BLOCK_ORDER: BlockType[] = ['hero', 'benefits', 'collection', 'ritual', 'services', 'gallery', 'testimonials', 'videos', 'faq', 'richText', 'image', 'cta', 'reassurance', 'newsletter', 'contact'];
+const BLOCK_ORDER: BlockType[] = ['hero', 'benefits', 'collection', 'ritual', 'services', 'gallery', 'testimonials', 'videos', 'faq', 'richText', 'image', 'cta', 'reassurance', 'newsletter', 'contact', 'story'];
 const uid = () => `b${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
 export const newBlock = (type: BlockType): Block => ({ id: uid(), type, visible: true, data: type === 'collection' ? { source: 'featured', limit: 6 } : type === 'gallery' ? { limit: 8 } : {} });
 

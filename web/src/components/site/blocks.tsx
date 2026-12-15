@@ -9,6 +9,7 @@ import { useSite } from '@/lib/theme';
 import type { FaqItem, GalleryEntry, PageBlock, PublicService } from '@/lib/shop-types';
 import type { ProductCard } from '@/lib/types';
 import { NewsletterForm } from './newsletter-form';
+import { StoryBlock } from './story-block';
 import { ProductCardView, Stars } from './product-card';
 import { VideoCover, VideosBlock } from './video-block';
 import { parseVideo } from '@/lib/video';
@@ -442,6 +443,8 @@ export function BlockRenderer({ blocks, home = false }: { blocks: PageBlock[]; h
         return <CtaBlock key={b.id} d={d} />;
       case 'contact':
         return <ContactBlock key={b.id} d={d} />;
+      case 'story':
+        return <StoryBlock key={b.id} d={d} />;
       default:
         return null;
     }
