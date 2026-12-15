@@ -4,11 +4,14 @@ import type { Queue } from 'bullmq';
 import { PrismaService } from '../../prisma/prisma.service';
 import { DEFAULT_JOB_OPTIONS, QUEUE_NOTIFICATIONS } from '../../queues';
 import { TenantsService } from '../tenants/tenants.service';
+import { MailService } from './mail.service';
 import { TemplatesService } from './templates.service';
 
 /** Résultat de la mise en file : `queued` ne garantit pas la livraison (voir le journal des e-mails) */
 export interface NotifyResult {
   queued: boolean;
+  /** Envoi direct accepté par le fournisseur d'e-mail */
+  sent?: boolean;
   error?: string;
 }
 
@@ -26,6 +29,8 @@ export interface NotifyOptions {
   url?: string;
   email?: boolean;
   push?: boolean;
+  /** Envoie l'e-mail tout de suite (sans passer par la file) : l'échec est renvoyé à l'appelant, pour les actions de l'administratrice */
+  direct?: boolean;
   attachments?: { filename: string; contentBase64: string; contentType?: string }[];
 }
 
@@ -72,6 +77,7 @@ export class NotificationsService {
     private readonly prisma: PrismaService,
     private readonly templates: TemplatesService,
     private readonly tenants: TenantsService,
+    private readonly mailer: MailService,
     @InjectQueue(QUEUE_NOTIFICATIONS) private readonly queue: Queue,
   ) {}
 
@@ -82,6 +88,7 @@ export class NotificationsService {
    */
   async notify(tenantId: string, key: string, to: Recipient, data: Record<string, unknown>, opts: NotifyOptions = {}): Promise<NotifyResult> {
     let queued = false;
+    let sent = false;
     try {
       const tenant = await this.tenants.getById(tenantId);
       const settings = await this.tenants.getSettings(tenantId);
@@ -105,8 +112,24 @@ export class NotificationsService {
           replyTo: (settings.notifications.replyTo as string | undefined) ?? (settings.shop.email as string | undefined),
           attachments: opts.attachments,
         };
-        await this.queue.add('email', job, DEFAULT_JOB_OPTIONS);
-        queued = true;
+        if (opts.direct) {
+          const { attachments: _a, ...rest } = job;
+          try {
+            const result = await this.mailer.send({
+              to: job.to, subject: job.subject, html: job.html, text: job.text, fromName: job.fromName, replyTo: job.replyTo,
+            });
+            await this.prisma.emailLog.create({ data: { tenantId, to: job.to, templateKey: key, subject: rest.subject, status: 'SENT', providerId: result.id } });
+            sent = true;
+          } catch (e) {
+            const message = (e as Error).message;
+            await this.prisma.emailLog.create({ data: { tenantId, to: job.to, templateKey: key, subject: rest.subject, status: 'FAILED', error: message.slice(0, 500) } }).catch(() => undefined);
+            this.logger.error(`E-mail « ${key} » refusé : ${message}`);
+            return { queued: false, sent: false, error: message };
+          }
+        } else {
+          await this.queue.add('email', job, DEFAULT_JOB_OPTIONS);
+          queued = true;
+        }
       }
 
       if (to.userId && rendered.push && opts.push !== false) {
@@ -120,9 +143,9 @@ export class NotificationsService {
       }
     } catch (e) {
       this.logger.error(`Notification « ${key} » non envoyée : ${(e as Error).message}`);
-      return { queued, error: (e as Error).message };
+      return { queued, sent, error: (e as Error).message };
     }
-    return { queued };
+    return { queued, sent };
   }
 
   /** Met un e-mail déjà rendu en file d'envoi (campagnes) */

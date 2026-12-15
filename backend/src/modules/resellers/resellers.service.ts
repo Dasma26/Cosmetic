@@ -55,6 +55,7 @@ const plainText = (html: string) =>
 /** État de la mise en file d'un e-mail (la livraison réelle apparaît dans `emails` de la fiche) */
 export interface MailStatus {
   queued: boolean;
+  sent?: boolean;
   error?: string;
 }
 
@@ -599,7 +600,7 @@ export class ResellersService {
       return await this.mail(profile, 'reseller.approved', { link, needsPassword });
     } catch (e) {
       // La validation reste enregistrée : on remonte l'échec à l'administratrice plutôt que d'annuler
-      return { queued: false, error: (e as Error).message };
+      return { queued: false, sent: false, error: (e as Error).message };
     }
   }
 
@@ -625,7 +626,7 @@ export class ResellersService {
     const user = profile.userId ? await this.prisma.user.findUnique({ where: { id: profile.userId } }) : null;
     if (profile.status !== 'APPROVED' || !user) throw new BadRequestException('Validez d’abord ce revendeur');
     const mail = await this.sendAccess(profile, user);
-    return { sent: mail.queued, mail };
+    return { sent: mail.queued || !!mail.sent, mail };
   }
 
   async reject(tenantId: string, id: string, reason?: string) {
@@ -666,7 +667,7 @@ export class ResellersService {
       key,
       { userId: profile.userId ?? undefined, email: profile.email, locale: profile.locale, name: profile.firstName },
       { customer: profile, reseller: profile, programUrl: webUrl, ...data },
-      { category: 'account', push: false },
+      { category: 'account', push: false, direct: true },
     );
   }
 }

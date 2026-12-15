@@ -22,7 +22,7 @@ import { ResellerFields, toForm, type ResellerForm } from './reseller-fields';
 type Detail = ResellerProfile & {
   account: { id: string; email: string; role: string; hasPassword: boolean; emailVerified: boolean; createdAt: string; linked: boolean } | null;
   emails?: { id: string; templateKey: string; subject: string; status: string; error: string | null; createdAt: string }[];
-  mail?: { queued: boolean; error?: string };
+  mail?: { queued: boolean; sent?: boolean; error?: string };
   orderCount: number;
   revenueCents: number;
   orders: { id: string; number: string; status: string; paymentStatus: string; totalCents: number; createdAt: string }[];
@@ -61,8 +61,8 @@ function Content({ r }: { r: Detail }) {
     try {
       const res = await api.post<Detail & { sent?: boolean }>(`/admin/resellers/${r.id}/${action}`, body);
       refresh(res);
-      if ((action === 'approve' || action === 'resend') && res.mail && !res.mail.queued) {
-        toast.warning(t('Action faite, mais l’e-mail n’a pas pu être mis en file d’envoi : ', 'Done, but the email could not be queued: ') + (res.mail.error ?? t('envoi indisponible', 'sending unavailable')) + t('. Copiez le lien d’accès pour le transmettre vous-même.', '. Copy the access link and send it yourself.'));
+      if ((action === 'approve' || action === 'resend') && res.mail && !res.mail.queued && !res.mail.sent) {
+        toast.warning(t('Action faite, mais l’e-mail n’est pas parti : ', 'Done, but the email was not sent: ') + (res.mail.error ?? t('envoi indisponible', 'sending unavailable')) + t('. Copiez le lien d’accès pour le transmettre vous-même.', '. Copy the access link and send it yourself.'));
       } else toast.success(done);
       setDecision(null);
       setReason('');
