@@ -6,6 +6,12 @@ import { DEFAULT_JOB_OPTIONS, QUEUE_NOTIFICATIONS } from '../../queues';
 import { TenantsService } from '../tenants/tenants.service';
 import { TemplatesService } from './templates.service';
 
+/** Résultat de la mise en file : `queued` ne garantit pas la livraison (voir le journal des e-mails) */
+export interface NotifyResult {
+  queued: boolean;
+  error?: string;
+}
+
 export interface Recipient {
   userId?: string | null;
   email: string;
@@ -74,7 +80,8 @@ export class NotificationsService {
    * met en file l'e-mail, la notification push et l'entrée du centre de notifications.
    * Ne lève jamais d'erreur : une notification ratée ne doit pas bloquer une commande.
    */
-  async notify(tenantId: string, key: string, to: Recipient, data: Record<string, unknown>, opts: NotifyOptions = {}) {
+  async notify(tenantId: string, key: string, to: Recipient, data: Record<string, unknown>, opts: NotifyOptions = {}): Promise<NotifyResult> {
+    let queued = false;
     try {
       const tenant = await this.tenants.getById(tenantId);
       const settings = await this.tenants.getSettings(tenantId);
@@ -99,6 +106,7 @@ export class NotificationsService {
           attachments: opts.attachments,
         };
         await this.queue.add('email', job, DEFAULT_JOB_OPTIONS);
+        queued = true;
       }
 
       if (to.userId && rendered.push && opts.push !== false) {
@@ -112,7 +120,9 @@ export class NotificationsService {
       }
     } catch (e) {
       this.logger.error(`Notification « ${key} » non envoyée : ${(e as Error).message}`);
+      return { queued, error: (e as Error).message };
     }
+    return { queued };
   }
 
   /** Met un e-mail déjà rendu en file d'envoi (campagnes) */

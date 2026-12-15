@@ -4,8 +4,9 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { useQuery } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Globe, Handshake, Instagram, MapPin, Navigation, Phone, Store } from 'lucide-react';
+import { Globe, Handshake, MapPin, Navigation, Phone, Store } from 'lucide-react';
 import { api } from '@/lib/api';
+import { SocialIcon } from '@/components/brand/social-icons';
 import { useI18n } from '@/lib/i18n';
 import { directionsUrl } from '@/lib/maps';
 import { CHANNELS, COUNTRIES } from '@/lib/reseller';
@@ -75,7 +76,7 @@ export function LocatorPage() {
                       <a href={directionsUrl(`${p.name}, ${full}`)} target="_blank" rel="noopener noreferrer" className="btn btn-primary btn-sm"><Navigation className="h-4 w-4" />{t('Itinéraire', 'Directions')}</a>
                       {p.phone && <a href={`tel:${p.phone.replace(/\s/g, '')}`} className="btn btn-outline btn-icon" aria-label={t('Appeler', 'Call')}><Phone className="h-4 w-4" /></a>}
                       {p.website && /^https?:\/\//i.test(p.website) && <a href={p.website} target="_blank" rel="noopener noreferrer" className="btn btn-outline btn-icon" aria-label={t('Site web', 'Website')}><Globe className="h-4 w-4" /></a>}
-                      {p.instagram && <a href={`https://instagram.com/${encodeURIComponent(p.instagram)}`} target="_blank" rel="noopener noreferrer" className="btn btn-outline btn-icon" aria-label="Instagram"><Instagram className="h-4 w-4" /></a>}
+                      {p.instagram && <a href={`https://instagram.com/${encodeURIComponent(p.instagram)}`} target="_blank" rel="noopener noreferrer" className="btn btn-outline btn-icon" aria-label="Instagram"><SocialIcon name="instagram" className="h-4 w-4" /></a>}
                     </div>
                   </motion.li>
                 );

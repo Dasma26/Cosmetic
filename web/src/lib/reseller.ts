@@ -130,3 +130,24 @@ export const STATUS_LABELS: Record<ResellerStatus, { fr: string; en: string; ton
   SUSPENDED: { fr: 'Suspendu', en: 'Suspended', tone: 'danger' },
   REJECTED: { fr: 'Refusé', en: 'Declined', tone: 'neutral' },
 };
+
+/** Réponse de GET /account/reseller (espace revendeur) */
+export interface ResellerMe {
+  profile: ResellerProfile | null;
+  programEnabled?: boolean;
+  needsTerms?: boolean;
+  rules?: {
+    minQty: number;
+    firstOrder: boolean;
+    firstOrderMinQty: number;
+    reorderMinQty: number;
+    tiers: ResellerTier[];
+    allowPromoCodes: boolean;
+    shippingMode: ResellerShippingMode;
+    freeShippingFromCents: number;
+    maxPerLine: number;
+    locatorEnabled: boolean;
+    termsSlug: string;
+  };
+  stats?: { paidOrders: number; totalCents: number; savedCents: number };
+}

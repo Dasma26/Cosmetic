@@ -52,6 +52,12 @@ const plainText = (html: string) =>
     .replace(/\n{3,}/g, '\n\n')
     .trim();
 
+/** État de la mise en file d'un e-mail (la livraison réelle apparaît dans `emails` de la fiche) */
+export interface MailStatus {
+  queued: boolean;
+  error?: string;
+}
+
 @Injectable()
 export class ResellersService {
   constructor(
@@ -496,13 +502,15 @@ export class ResellersService {
 
   async detail(tenantId: string, id: string) {
     const profile = await this.find(tenantId, id);
-    const [account, orders, totals] = await Promise.all([
+    const [account, orders, totals, emails] = await Promise.all([
       this.prisma.user.findFirst({ where: profile.userId ? { id: profile.userId } : { tenantId, email: profile.email, deletedAt: null } }),
       this.prisma.order.findMany({ where: { tenantId, resellerId: id }, orderBy: { createdAt: 'desc' }, take: 10 }),
       this.prisma.order.aggregate({ where: { tenantId, resellerId: id, paymentStatus: { in: [...PAID] }, status: { not: 'CANCELLED' } }, _sum: { totalCents: true }, _count: true }),
+      this.prisma.emailLog.findMany({ where: { tenantId, to: { equals: profile.email, mode: 'insensitive' }, templateKey: { startsWith: 'reseller.' } }, orderBy: { createdAt: 'desc' }, take: 8 }),
     ]);
     return {
       ...profile,
+      emails: emails.map((e) => ({ id: e.id, templateKey: e.templateKey, subject: e.subject, status: e.status, error: e.error, createdAt: e.createdAt })),
       account: account
         ? { id: account.id, email: account.email, role: account.role, hasPassword: !!(account.passwordHash || account.googleId || account.appleId), emailVerified: !!account.emailVerifiedAt, createdAt: account.createdAt, linked: account.id === profile.userId }
         : null,
@@ -580,25 +588,44 @@ export class ResellersService {
       where: { id },
       data: { status: 'APPROVED', approvedAt: new Date(), userId: user.id, decisionReason: null },
     });
-    await this.sendAccess(approved, user);
-    return this.detail(tenantId, id);
+    const mail = await this.sendAccess(approved, user);
+    return { ...(await this.detail(tenantId, id)), mail };
   }
 
   /** E-mail de validation : lien pour choisir son mot de passe si le compte n'en a pas, sinon lien vers l'espace */
-  private async sendAccess(profile: ResellerProfile, user: User) {
+  private async sendAccess(profile: ResellerProfile, user: User): Promise<MailStatus> {
+    try {
+      const { link, needsPassword } = await this.accessLink(profile, user);
+      return await this.mail(profile, 'reseller.approved', { link, needsPassword });
+    } catch (e) {
+      // La validation reste enregistrée : on remonte l'échec à l'administratrice plutôt que d'annuler
+      return { queued: false, error: (e as Error).message };
+    }
+  }
+
+  private async accessLink(profile: ResellerProfile, user: User) {
     const needsPassword = !user.passwordHash && !user.googleId && !user.appleId;
     const link = needsPassword
       ? await this.auth.passwordLink(user, '/compte/reinitialiser', 72, '&invite=1&reseller=1')
       : await this.tenants.webUrl(profile.tenantId, '/compte/revendeur');
-    await this.mail(profile, 'reseller.approved', { link, needsPassword });
+    return { link, needsPassword };
+  }
+
+  /** Lien d'accès à copier et transmettre soi-même (WhatsApp, SMS…) si l'e-mail n'arrive pas */
+  async accessLinkFor(tenantId: string, id: string) {
+    const profile = await this.find(tenantId, id);
+    const user = profile.userId ? await this.prisma.user.findUnique({ where: { id: profile.userId } }) : null;
+    if (profile.status !== 'APPROVED' || !user) throw new BadRequestException('Validez d’abord ce revendeur');
+    const { link, needsPassword } = await this.accessLink(profile, user);
+    return { link, needsPassword, validHours: needsPassword ? 72 : null };
   }
 
   async resendAccess(tenantId: string, id: string) {
     const profile = await this.find(tenantId, id);
     const user = profile.userId ? await this.prisma.user.findUnique({ where: { id: profile.userId } }) : null;
     if (profile.status !== 'APPROVED' || !user) throw new BadRequestException('Validez d’abord ce revendeur');
-    await this.sendAccess(profile, user);
-    return { sent: true };
+    const mail = await this.sendAccess(profile, user);
+    return { sent: mail.queued, mail };
   }
 
   async reject(tenantId: string, id: string, reason?: string) {
@@ -632,9 +659,9 @@ export class ResellersService {
     return { deleted: true };
   }
 
-  private async mail(profile: ResellerProfile, key: string, data: Record<string, unknown>) {
+  private async mail(profile: ResellerProfile, key: string, data: Record<string, unknown>): Promise<MailStatus> {
     const webUrl = await this.tenants.webUrl(profile.tenantId, '/devenir-revendeur');
-    await this.notifications.notify(
+    return this.notifications.notify(
       profile.tenantId,
       key,
       { userId: profile.userId ?? undefined, email: profile.email, locale: profile.locale, name: profile.firstName },

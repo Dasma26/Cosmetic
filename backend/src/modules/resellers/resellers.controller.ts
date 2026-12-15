@@ -160,6 +160,14 @@ export class ResellerAdminController {
     return this.resellers.resendAccess(tenantId, id);
   }
 
+  /** Lien à transmettre soi-même (administratrice seulement : il donne accès au compte) */
+  @Post(':id/access-link')
+  @Roles('ADMIN')
+  @HttpCode(200)
+  accessLink(@TenantId() tenantId: string, @Param('id') id: string) {
+    return this.resellers.accessLinkFor(tenantId, id);
+  }
+
   @Post(':id/reject')
   @HttpCode(200)
   reject(@TenantId() tenantId: string, @Param('id') id: string, @Body() dto: DecisionDto) {

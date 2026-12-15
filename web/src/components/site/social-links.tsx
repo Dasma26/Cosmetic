@@ -28,7 +28,7 @@ export function SocialLinks({ className, size = 'md' }: { className?: string; si
           transition={{ delay: 0.05 * i, type: 'spring', stiffness: 320, damping: 20 }}
           whileHover={{ y: -3 }}
           whileTap={{ scale: 0.92 }}
-          className={cx('grid place-items-center rounded-full border border-line transition-colors hover:border-primary hover:bg-primary hover:text-on-primary', size === 'sm' ? 'h-9 w-9' : 'h-11 w-11')}
+          className={cx('grid place-items-center rounded-full border border-line bg-canvas transition-colors hover:border-primary hover:bg-soft', size === 'sm' ? 'h-9 w-9' : 'h-11 w-11')}
         >
           <SocialIcon name={l.key} className={size === 'sm' ? 'h-4 w-4' : 'h-[1.15rem] w-[1.15rem]'} />
         </motion.a>

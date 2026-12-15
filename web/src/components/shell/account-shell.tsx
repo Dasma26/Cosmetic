@@ -4,7 +4,6 @@ import { useEffect, useMemo, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { AnimatePresence, motion } from 'framer-motion';
-import { useQuery } from '@tanstack/react-query';
 import { Bell, Calendar, Globe, Handshake, Heart, Home, LogOut, MailWarning, MapPin, Menu, Package, ShieldCheck, SlidersHorizontal, User } from 'lucide-react';
 import { api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
@@ -17,6 +16,7 @@ import { Button } from '@/components/ui/button';
 import { PageLoader } from '@/components/ui/feedback';
 import { Modal } from '@/components/ui/overlay';
 import { useToast } from '@/components/ui/toast';
+import { useApprovedReseller } from '@/components/site/reseller/use-reseller';
 import { NavLinks, isActive, type NavGroup, type NavItem } from './nav';
 import { NotificationBell } from './notification-bell';
 
@@ -33,14 +33,8 @@ export function AccountShell({ children }: { children: ReactNode }) {
     if (status === 'anonymous') router.replace(`/connexion?next=${encodeURIComponent(pathname)}`);
   }, [status, router, pathname]);
 
-  // L'entrée « Revendeur » n'apparaît qu'aux personnes qui ont une fiche
-  const { data: reseller } = useQuery({
-    queryKey: ['account', 'reseller', 'me'],
-    queryFn: () => api.get<{ profile: { status: string } | null }>('/account/reseller'),
-    enabled: status === 'authenticated' && !isAdmin,
-    retry: false,
-  });
-  const isReseller = !!reseller?.profile;
+  // L'entrée « Revendeur » n'apparaît qu'une fois la demande validée par l'administration
+  const isReseller = !!useApprovedReseller();
 
   const items: NavItem[] = useMemo(
     () => [

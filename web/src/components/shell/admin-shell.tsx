@@ -14,6 +14,7 @@ import { Avatar, LangSwitch, Logo, ThemeToggle } from '@/components/brand/brand'
 import { PageLoader } from '@/components/ui/feedback';
 import { InstallButton } from '@/components/site/install-prompt';
 import { NavLinks, type NavGroup, type NavItem } from './nav';
+import { ResellerAlertBar } from '@/components/admin/reseller-alert';
 import { NotificationBell } from './notification-bell';
 
 interface ToProcess {
@@ -240,11 +241,14 @@ export function AdminShell({ children }: { children: ReactNode }) {
               <p className="mt-2 text-sm text-muted">{t("Demandez à l'administratrice de vous accorder ce droit.", 'Ask the administrator to grant you this permission.')}</p>
             </div>
           ) : (
+            <>
+            {can('customers') && pathname !== '/admin' && !pathname.startsWith('/admin/revendeurs') && <ResellerAlertBar count={todo?.resellerRequests ?? 0} />}
             <AnimatePresence mode="wait">
               <motion.div key={pathname} initial={{ opacity: 0, y: 10 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.22 }}>
                 {children}
               </motion.div>
             </AnimatePresence>
+            </>
           )}
         </main>
       </div>

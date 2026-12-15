@@ -1,44 +1,26 @@
 'use client';
 
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AnimatePresence, motion } from 'framer-motion';
-import { Ban, Check, Clock, Download, FileText, Handshake, Images, Minus, PackageSearch, Plus, Receipt, Repeat, ShoppingBag, ShoppingCart, Sparkles, Store, XCircle } from 'lucide-react';
+import { Check, Download, FileText, Handshake, Images, Minus, PackageSearch, Plus, Receipt, Repeat, ShoppingBag, ShoppingCart, Sparkles, Store } from 'lucide-react';
 import { api, downloadFile, errorMessage } from '@/lib/api';
 import { useCart } from '@/lib/cart';
 import { cx } from '@/lib/format';
 import { useDebounce } from '@/lib/hooks';
 import { useI18n } from '@/lib/i18n';
-import { CHANNELS, COUNTRIES, estimate, type ResellerProfile, type ResellerShippingMode, type ResellerTier } from '@/lib/reseller';
+import { CHANNELS, COUNTRIES, estimate, type ResellerMe, type ResellerProfile } from '@/lib/reseller';
 import type { Localized, MediaImage } from '@/lib/types';
 import { Picture } from '@/components/site/picture';
 import { Button } from '@/components/ui/button';
 import { EditableSection } from '@/components/ui/editable-section';
 import { Badge, EmptyState, ErrorState, PageLoader, SkeletonCards } from '@/components/ui/feedback';
 import { Checkbox, Field, Input, Select, Switch } from '@/components/ui/form';
+import { useResellerMe } from '@/components/site/reseller/use-reseller';
 import { PageHeader, SearchInput, Tabs } from '@/components/ui/layout-bits';
 import { useToast } from '@/components/ui/toast';
-
-interface Me {
-  profile: ResellerProfile | null;
-  programEnabled?: boolean;
-  needsTerms?: boolean;
-  rules?: {
-    minQty: number;
-    firstOrder: boolean;
-    firstOrderMinQty: number;
-    reorderMinQty: number;
-    tiers: ResellerTier[];
-    allowPromoCodes: boolean;
-    shippingMode: ResellerShippingMode;
-    freeShippingFromCents: number;
-    maxPerLine: number;
-    locatorEnabled: boolean;
-    termsSlug: string;
-  };
-  stats?: { paidOrders: number; totalCents: number; savedCents: number };
-}
 
 type Tab = 'order' | 'history' | 'kit' | 'preview' | 'profile';
 
@@ -59,26 +41,29 @@ export function ResellerSpace() {
   const [tab, setTab] = useState<Tab>('order');
   const [accept, setAccept] = useState(false);
   const [busy, setBusy] = useState(false);
-  const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['account', 'reseller', 'me'], queryFn: () => api.get<Me>('/account/reseller') });
+  const router = useRouter();
+  const { data, isLoading, isError, refetch } = useResellerMe();
+  const approved = data?.profile?.status === 'APPROVED';
 
-  if (isLoading) return <PageLoader />;
+  // L'espace n'existe qu'après validation par l'administration : les autres vont sur la page « Devenir revendeur »
+  useEffect(() => {
+    if (data && !approved) router.replace('/devenir-revendeur');
+  }, [data, approved, router]);
+
+  if (isLoading || (data && !approved)) return <PageLoader />;
   if (isError || !data) return <ErrorState onRetry={() => refetch()} />;
   const { profile, rules, stats } = data;
+  if (!profile || !rules) return <PageLoader />;
   const title = t('Espace revendeur', 'Reseller area');
   // Montants arrondis à l'euro dans les tuiles : lisibles en entier sur un petit écran
   const euros = (cents: number) => money(Math.round(cents / 100) * 100).replace(/[.,]00(?!\d)/, '');
 
-  const notice = (icon: typeof Clock, heading: string, text: string, action?: React.ReactNode) => (
+  const notice = (icon: typeof Handshake, heading: string, text: string) => (
     <>
       <PageHeader title={title} />
-      <div className="card"><EmptyState icon={icon} title={heading} text={text} action={action} /></div>
+      <div className="card"><EmptyState icon={icon} title={heading} text={text} /></div>
     </>
   );
-  const apply = <Link href="/devenir-revendeur" className="btn btn-primary">{t('Devenir revendeur', 'Become a reseller')}</Link>;
-  if (!profile || !rules) return notice(Handshake, t('Vous n’êtes pas encore revendeur', 'You are not a reseller yet'), t('Faites votre demande, nous en discuterons ensemble.', 'Apply and we will discuss it together.'), apply);
-  if (profile.status === 'PENDING') return notice(Clock, t('Votre demande est à l’étude', 'Your application is being reviewed'), t('Nous vous contacterons très vite. Vous recevrez un e-mail à la validation.', 'We will contact you soon. You will get an email once approved.'));
-  if (profile.status === 'REJECTED') return notice(XCircle, t('Demande non retenue', 'Application declined'), profile.decisionReason ?? t('Vous pouvez nous contacter ou refaire une demande.', 'You can contact us or apply again.'), apply);
-  if (profile.status === 'SUSPENDED') return notice(Ban, t('Accès suspendu', 'Access suspended'), profile.decisionReason ?? t('Contactez-nous pour en savoir plus.', 'Contact us to find out more.'), <Link href="/contact" className="btn btn-outline">{t('Nous contacter', 'Contact us')}</Link>);
   if (!data.programEnabled) return notice(Handshake, t('Programme momentanément fermé', 'Programme temporarily closed'), t('Les commandes revendeurs sont en pause.', 'Reseller orders are paused.'));
 
   if (data.needsTerms) {
@@ -160,7 +145,7 @@ export function ResellerSpace() {
 const useCatalogue = () => useQuery({ queryKey: ['account', 'reseller', 'catalogue'], queryFn: () => api.get<CatalogueProduct[]>('/account/reseller/catalogue') });
 
 /** Commande rapide : toutes les références sur un écran, remise calculée en direct */
-function OrderPad({ rules, customPercent }: { rules: NonNullable<Me['rules']>; customPercent: number | null }) {
+function OrderPad({ rules, customPercent }: { rules: NonNullable<ResellerMe['rules']>; customPercent: number | null }) {
   const { t, L, money } = useI18n();
   const toast = useToast();
   const { cart, refresh, openDrawer } = useCart();

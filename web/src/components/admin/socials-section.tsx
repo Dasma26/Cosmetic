@@ -54,7 +54,7 @@ export function SocialsSection({ base }: { base: Obj | undefined }) {
           return (
             <motion.div key={k} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: i * 0.04 }} className="flex items-start gap-3 rounded-2xl border border-line p-3 sm:p-4">
               <span className={cx('grid h-11 w-11 shrink-0 place-items-center rounded-2xl text-white shadow-sm', TINT[k], status === 'empty' && 'opacity-45 grayscale')}>
-                <SocialIcon name={k} className="h-5 w-5" />
+                <SocialIcon name={k} mono className="h-5 w-5" />
               </span>
               <div className="min-w-0 flex-1 space-y-1.5">
                 <div className="flex items-center justify-between gap-2">

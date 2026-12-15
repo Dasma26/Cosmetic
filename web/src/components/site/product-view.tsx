@@ -21,6 +21,7 @@ import { ProductCardView, Stars } from './product-card';
 import { ReviewsSection } from './review-parts';
 import { useJsonLd, usePageMeta } from './use-page-meta';
 import { useWishlist } from './wishlist';
+import { ResellerPrice, useResellerQuote } from './reseller/reseller-price';
 import { Reveal, SafeHtml } from './parts';
 import { Button } from '@/components/ui/button';
 
@@ -150,6 +151,7 @@ export function ProductView({ slug }: { slug: string }) {
   const { data: p, isLoading, isError, refetch } = useQuery({ queryKey: ['product', slug, locale], queryFn: () => api.get<ProductDetail>(`/catalog/products/${slug}`), retry: false });
 
   const variant = useMemo(() => p?.variants.find((v) => v.id === variantId) ?? p?.variants.find((v) => v.isDefault && v.inStock) ?? p?.variants.find((v) => v.inStock) ?? p?.variants[0], [p, variantId]);
+  const quote = useResellerQuote(qty);
   const unitLimit = Math.min(variant?.stockLeft ?? Infinity, cart.cart?.maxPerLine ?? 20);
 
   const title = p ? L(p.seo?.title) || L(p.name) : undefined;
@@ -265,6 +267,7 @@ export function ProductView({ slug }: { slug: string }) {
             <motion.span key={variant.id} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="text-2xl font-semibold text-primary sm:text-3xl">{money(variant.priceCents)}</motion.span>
             {hasDiscount && <span className="text-lg text-muted line-through">{money(variant.compareAtCents)}</span>}
           </div>
+          <ResellerPrice priceCents={variant.priceCents} qty={qty} />
           {p.shortDescription && <p className="mt-2 text-[0.92rem] leading-relaxed text-muted sm:mt-4 sm:text-base">{L(p.shortDescription)}</p>}
 
           {p.variants.length > 1 && (
@@ -376,7 +379,7 @@ export function ProductView({ slug }: { slug: string }) {
           <div className="mx-auto flex max-w-xl items-center gap-3">
             <div className="min-w-0 flex-1">
               <p className="truncate text-xs text-muted">{L(p.name)}</p>
-              <p className="font-semibold text-primary">{money(variant.priceCents * qty)}</p>
+              <p className="font-semibold text-primary">{money(variant.priceCents * qty - (quote?.r.active ? Math.round((variant.priceCents * qty * quote.r.percent) / 100) : 0))}{quote?.r.active && <span className="ml-1.5 text-xs font-medium text-ok">−{quote.r.percent} %</span>}</p>
             </div>
             <Button onClick={add} loading={adding} className="ml-auto shrink-0 !px-5" icon={added ? Check : ShoppingBag}>
               {added ? t('Ajouté !', 'Added!') : t('Ajouter', 'Add')}

@@ -5,8 +5,9 @@ import { useRouter } from 'next/navigation';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
-import { Ban, Check, Mail, MessageSquare, Phone, RotateCcw, Send, Trash2, UserRound, XCircle } from 'lucide-react';
+import { Ban, Check, Copy, Link2, Mail, MailWarning, RefreshCw, MessageSquare, Phone, RotateCcw, Send, Trash2, UserRound, XCircle } from 'lucide-react';
 import { api, errorMessage } from '@/lib/api';
+import { useAuth } from '@/lib/auth';
 import { useI18n } from '@/lib/i18n';
 import { STATUS_LABELS, type ResellerProfile } from '@/lib/reseller';
 import { Button } from '@/components/ui/button';
@@ -20,6 +21,8 @@ import { ResellerFields, toForm, type ResellerForm } from './reseller-fields';
 
 type Detail = ResellerProfile & {
   account: { id: string; email: string; role: string; hasPassword: boolean; emailVerified: boolean; createdAt: string; linked: boolean } | null;
+  emails?: { id: string; templateKey: string; subject: string; status: string; error: string | null; createdAt: string }[];
+  mail?: { queued: boolean; error?: string };
   orderCount: number;
   revenueCents: number;
   orders: { id: string; number: string; status: string; paymentStatus: string; totalCents: number; createdAt: string }[];
@@ -36,6 +39,7 @@ export function ResellerDetail({ id }: { id: string }) {
 
 function Content({ r }: { r: Detail }) {
   const { t, money, date, dateTime } = useI18n();
+  const { isAdmin } = useAuth();
   const toast = useToast();
   const confirm = useConfirm();
   const router = useRouter();
@@ -55,10 +59,30 @@ function Content({ r }: { r: Detail }) {
   const run = async (action: string, done: string, body?: unknown) => {
     setBusy(action);
     try {
-      refresh(await api.post<Detail>(`/admin/resellers/${r.id}/${action}`, body));
-      toast.success(done);
+      const res = await api.post<Detail & { sent?: boolean }>(`/admin/resellers/${r.id}/${action}`, body);
+      refresh(res);
+      if ((action === 'approve' || action === 'resend') && res.mail && !res.mail.queued) {
+        toast.warning(t('Action faite, mais l’e-mail n’a pas pu être mis en file d’envoi : ', 'Done, but the email could not be queued: ') + (res.mail.error ?? t('envoi indisponible', 'sending unavailable')) + t('. Copiez le lien d’accès pour le transmettre vous-même.', '. Copy the access link and send it yourself.'));
+      } else toast.success(done);
       setDecision(null);
       setReason('');
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const copyLink = async () => {
+    setBusy('access-link');
+    try {
+      const res = await api.post<{ link: string; needsPassword: boolean }>(`/admin/resellers/${r.id}/access-link`);
+      try {
+        await navigator.clipboard.writeText(res.link);
+        toast.success(res.needsPassword ? t('Lien copié (valable 72 h) : il permet de choisir le mot de passe', 'Link copied (valid 72 h): it lets them choose a password') : t('Lien copié', 'Link copied'));
+      } catch {
+        window.prompt(t('Copiez ce lien :', 'Copy this link:'), res.link);
+      }
     } catch (e) {
       toast.error(errorMessage(e));
     } finally {
@@ -162,6 +186,32 @@ function Content({ r }: { r: Detail }) {
               <p className="text-sm text-muted">{t('Aucun compte : il sera créé à la validation.', 'No account yet: created on approval.')}</p>
             )}
           </Section>
+          {r.status === 'APPROVED' && (
+            <Section title={t('E-mails d’accès', 'Access emails')} description={t('Ce que le serveur a réellement envoyé à ce revendeur', 'What the server really sent to this reseller')}>
+              <div className="space-y-3 text-sm">
+                {r.emails?.length ? (
+                  <ul className="space-y-2">
+                    {r.emails.map((m) => (
+                      <li key={m.id} className="flex items-start gap-2">
+                        {m.status === 'SENT' ? <Check className="mt-0.5 h-4 w-4 shrink-0 text-ok" /> : <MailWarning className="mt-0.5 h-4 w-4 shrink-0 text-danger" />}
+                        <span className="min-w-0 flex-1">
+                          <span className="block truncate font-medium">{m.subject}</span>
+                          <span className="block text-xs text-muted">{dateTime(m.createdAt)} · {m.status === 'SENT' ? t('Remis au fournisseur d’e-mail', 'Handed to the email provider') : t('Échec', 'Failed')}</span>
+                          {m.error && <span className="mt-0.5 block break-words text-xs text-danger">{m.error}</span>}
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : (
+                  <p className="text-muted">{t('Aucun envoi enregistré pour l’instant. Les échecs sont réessayés pendant quelques minutes avant d’apparaître ici.', 'No email recorded yet. Failures are retried for a few minutes before showing up here.')}</p>
+                )}
+                <div className="flex flex-wrap gap-2">
+                  <Button size="sm" variant="outline" icon={RefreshCw} onClick={() => qc.invalidateQueries({ queryKey: ['admin', 'reseller', r.id] })}>{t('Actualiser', 'Refresh')}</Button>
+                  {isAdmin && <Button size="sm" variant="outline" icon={Link2} loading={busy === 'access-link'} onClick={copyLink}>{t('Copier le lien d’accès', 'Copy access link')}</Button>}
+                </div>
+              </div>
+            </Section>
+          )}
           <Section title={t('Commandes pro', 'Trade orders')} description={`${r.orderCount} · ${money(r.revenueCents)}`}>
             {r.orders.length ? (
               <ul className="divide-y divide-line">

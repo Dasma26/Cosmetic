@@ -233,10 +233,16 @@ function Application({ program }: { program: Program }) {
             {profile.status === 'APPROVED' ? t('Vous êtes déjà revendeur', 'You are already a reseller') : profile.status === 'PENDING' ? t('Votre demande est à l’étude', 'Your application is being reviewed') : t('Votre accès revendeur est suspendu', 'Your reseller access is suspended')}
           </p>
           <p className="mt-1 text-sm text-muted">{profile.companyName}</p>
-          <Link href="/compte/revendeur" className="btn btn-primary mt-5">
-            {t('Ouvrir mon espace revendeur', 'Open my reseller area')}
-            <ArrowRight className="h-4 w-4" />
-          </Link>
+          {profile.status === 'APPROVED' ? (
+            <Link href="/compte/revendeur" className="btn btn-primary mt-5">
+              {t('Ouvrir mon espace revendeur', 'Open my reseller area')}
+              <ArrowRight className="h-4 w-4" />
+            </Link>
+          ) : profile.status === 'PENDING' ? (
+            <p className="mx-auto mt-3 max-w-sm rounded-2xl bg-soft p-3 text-sm text-muted">{t('Votre espace revendeur s’ouvrira dès que nous aurons validé votre demande. Vous recevrez un e-mail.', 'Your reseller area opens once we approve your application. You will receive an email.')}</p>
+          ) : (
+            <Link href="/contact" className="btn btn-outline mt-5">{t('Nous contacter', 'Contact us')}</Link>
+          )}
         </motion.div>
       ) : (
         <ApplyForm program={program} />
