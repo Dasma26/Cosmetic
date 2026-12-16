@@ -14,10 +14,10 @@ export const ABOUT_BLOCKS = [
         "en": "Dasma, a passion made real"
       },
       "intro": {
-        "fr": "Tout a commencé par une rencontre dans un train et une simple question : « Que mettez-vous sur vos cheveux ? » Cette curiosité est devenue Dasma : des soins capillaires que je formule moi-même, avec exigence, pour révéler la beauté des cheveux naturels.",
-        "en": "It all began with a chance meeting on a train and a simple question: “What do you put on your hair?” That curiosity became Dasma: hair care that I formulate myself, with care and rigour, to reveal the beauty of natural hair."
+        "fr": "Derrière Dasma se cache une histoire de passion, de rencontres et de détermination. Née d’un déclic pendant le confinement, cette aventure a commencé par la découverte de mes cheveux naturels, puis s’est transformée en un véritable projet : créer des soins capillaires, ouvrir mon salon et apprendre à formuler mes propres produits. Des premiers soins fabriqués en laboratoire à mon petit laboratoire personnel, chaque étape a contribué à construire Dasma, une marque qui porte aujourd’hui une partie de mon histoire.",
+        "en": "Behind Dasma lies a story of passion, encounters and determination. Born from a spark during lockdown, this adventure began with the discovery of my natural hair, then grew into a real project: creating hair care, opening my salon and learning to formulate my own products. From the first care products made in a laboratory to my own little laboratory, every step helped build Dasma, a brand that today carries a part of my story."
       },
-      "facts": [
+    "facts": [
         {
           "icon": "flask",
           "title": {
