@@ -81,8 +81,6 @@ export class AdminUpdateDto extends CompanyFields {
   @IsOptional() @IsIn(SALES_CHANNELS) salesChannel?: string;
   @IsOptional() @IsString() @MaxLength(120) volumeEstimate?: string;
   @IsOptional() @IsString() @MaxLength(3000) adminNotes?: string;
-  /** null : remise du palier atteint */
-  @ValidateIf((_, v) => v !== null && v !== undefined) @IsInt() @Min(1) @Max(90) customDiscountPercent?: number | null;
   @IsOptional() @IsBoolean() showInLocator?: boolean;
 }
 

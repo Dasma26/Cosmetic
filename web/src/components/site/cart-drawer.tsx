@@ -93,7 +93,7 @@ export function CartDrawer() {
             </div>
             {!!cart!.reseller?.discountCents && (
               <div className="flex items-center justify-between text-sm text-ok">
-                <span>{t('Remise revendeur', 'Reseller discount')} ({cart!.reseller.percent} %)</span>
+                <span>{t('Prix vendeur appliqué', 'Trade price applied')}</span>
                 <span className="font-semibold">−{money(cart!.reseller.discountCents)}</span>
               </div>
             )}
@@ -145,7 +145,7 @@ export function CartDrawer() {
                     {l.issue && <p className="mt-1 text-xs font-medium text-warn">{l.issue === 'REDUCED' ? t(`Quantité limitée à ${l.available}`, `Limited to ${l.available}`) : l.issue === 'OUT_OF_STOCK' ? t('Épuisé', 'Out of stock') : t('Indisponible', 'Unavailable')}</p>}
                     <div className="mt-2 flex items-center justify-between">
                       <QuantityStepper value={l.quantity} max={Math.min(l.available, cart!.maxPerLine ?? 20)} disabled={busy} onChange={(n) => change(l.variantId, n)} />
-                      <span className="text-sm font-semibold">{money(l.totalCents)}</span>
+                      <span className="text-sm font-semibold">{l.resellerUnitCents != null && <s className="mr-1.5 text-xs font-normal text-muted">{money(l.totalCents)}</s>}{money(l.resellerUnitCents != null ? l.resellerUnitCents * l.quantity : l.totalCents)}</span>
                     </div>
                   </div>
                 </motion.li>

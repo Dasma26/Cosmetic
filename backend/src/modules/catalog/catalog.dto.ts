@@ -47,6 +47,8 @@ export class VariantDto {
   @IsInt() @Min(0) priceCents!: number;
   @IsOptional() @IsInt() @Min(0) compareAtCents?: number | null;
   @IsOptional() @IsInt() @Min(0) costCents?: number | null;
+  /** Prix vendeur unique (revendeurs validés) ; vide : pas de prix vendeur pour cette contenance */
+  @IsOptional() @IsInt() @Min(1) resellerPriceCents?: number | null;
   @IsOptional() @IsInt() stock?: number;
   @IsOptional() @IsInt() @Min(0) lowStockThreshold?: number;
   @IsOptional() @IsInt() @Min(0) weightGrams?: number;

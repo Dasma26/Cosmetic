@@ -31,6 +31,8 @@ interface VariantForm {
   priceCents: number;
   compareAtCents: number | null;
   costCents: number | null;
+  /** Prix vendeur (revendeurs) : fixe, indépendant de la quantité ; null = pas de prix vendeur */
+  resellerPriceCents: number | null;
   stock: number;
   lowStockThreshold: number;
   weightGrams: number;
@@ -110,7 +112,7 @@ interface ApiProduct {
 
 let keySeed = 0;
 const newKey = () => `v${Date.now()}-${keySeed++}`;
-const blankVariant = (isDefault: boolean): VariantForm => ({ key: newKey(), sku: '', name: {}, volume: '', priceCents: 0, compareAtCents: null, costCents: null, stock: 0, lowStockThreshold: 5, weightGrams: 0, barcode: '', batchNumber: '', isDefault, isActive: true });
+const blankVariant = (isDefault: boolean): VariantForm => ({ key: newKey(), sku: '', name: {}, volume: '', priceCents: 0, compareAtCents: null, costCents: null, resellerPriceCents: null, stock: 0, lowStockThreshold: 5, weightGrams: 0, barcode: '', batchNumber: '', isDefault, isActive: true });
 const blank = (): Form => ({ name: {}, slug: '', type: 'SIMPLE', status: 'DRAFT', publishAt: '', subtitle: {}, shortDescription: {}, description: {}, benefits: {}, usage: {}, precautions: {}, inci: '', hairTypes: [], benefitTags: [], labels: [], badges: [], isFeatured: false, seoTitle: {}, seoDescription: {}, categoryIds: [], variants: [blankVariant(true)], images: [], related: [], kitItems: [] });
 
 function fromApi(p: ApiProduct): Form {
@@ -135,7 +137,7 @@ function fromApi(p: ApiProduct): Form {
     seoTitle: p.seo?.title ?? {},
     seoDescription: p.seo?.description ?? {},
     categoryIds: p.categoryIds ?? [],
-    variants: p.variants.map((v) => ({ ...v, key: v.id ?? newKey(), name: v.name ?? {}, volume: v.volume ?? '', barcode: v.barcode ?? '', batchNumber: v.batchNumber ?? '', compareAtCents: v.compareAtCents ?? null, costCents: v.costCents ?? null })),
+    variants: p.variants.map((v) => ({ ...v, key: v.id ?? newKey(), name: v.name ?? {}, volume: v.volume ?? '', barcode: v.barcode ?? '', batchNumber: v.batchNumber ?? '', compareAtCents: v.compareAtCents ?? null, costCents: v.costCents ?? null, resellerPriceCents: v.resellerPriceCents ?? null })),
     images: p.images.map((i) => ({ mediaId: i.mediaId, frame: i.frame, url: i.thumbUrl ?? i.url })),
     related: p.related.map((r) => ({ id: r.related.id, name: r.related.name, slug: r.related.slug, image: null })),
     kitItems: p.kitItems.map((k) => ({ variantId: k.variantId, quantity: k.quantity, label: `${k.variant.product.name?.fr ?? ''} · ${k.variant.name?.fr ?? k.variant.sku}` })),
@@ -172,6 +174,7 @@ function toPayload(f: Form) {
       priceCents: v.priceCents,
       compareAtCents: v.compareAtCents,
       costCents: v.costCents,
+      resellerPriceCents: v.resellerPriceCents,
       ...(v.id ? {} : { stock: v.stock }),
       lowStockThreshold: v.lowStockThreshold,
       weightGrams: v.weightGrams,
@@ -222,6 +225,8 @@ export function ProductEditor({ id }: { id?: string }) {
     if (!Object.values(form.name).some((v) => v?.trim())) throw new Error(t('Le nom du produit est obligatoire', 'The product name is required'));
     if (!form.variants.length || form.variants.some((v) => !v.sku.trim())) throw new Error(t('Chaque contenance doit avoir une référence (SKU)', 'Every size needs a SKU'));
     if (!form.variants.some((v) => v.isDefault && v.isActive)) throw new Error(t('Choisissez une contenance par défaut active', 'Pick an active default size'));
+    const bad = form.variants.find((v) => v.resellerPriceCents != null && v.resellerPriceCents >= v.priceCents);
+    if (bad) throw new Error(t(`Prix vendeur de « ${bad.volume || bad.sku} » : il doit être inférieur au prix client`, `Trade price of “${bad.volume || bad.sku}”: it must be lower than the customer price`));
     const payload = toPayload(form);
     if (isNew) {
       const created = await api.post<{ id: string }>('/admin/products', payload);
@@ -284,7 +289,7 @@ export function ProductEditor({ id }: { id?: string }) {
               </div>
             </Section>
 
-            <Section title={t('Contenances et prix', 'Sizes and prices')} description={t('Chaque contenance a son prix, son stock et sa référence.', 'Each size has its own price, stock and SKU.')} actions={<Button size="sm" variant="outline" icon={Plus} onClick={() => set('variants', [...form.variants, blankVariant(form.variants.length === 0)])}>{t('Ajouter', 'Add')}</Button>}>
+            <Section title={t('Contenances et prix', 'Sizes and prices')} description={t('Chaque contenance a son prix client, son prix vendeur (facultatif), son stock et sa référence.', 'Each size has its own customer price, optional trade price, stock and SKU.')} actions={<Button size="sm" variant="outline" icon={Plus} onClick={() => set('variants', [...form.variants, blankVariant(form.variants.length === 0)])}>{t('Ajouter', 'Add')}</Button>}>
               <div className="space-y-4">
                 {form.variants.map((v, i) => (
                   <div key={v.key} className={cx('rounded-3xl border p-4', v.isDefault ? 'border-primary/50 bg-primary/5' : 'border-line')}>
@@ -300,10 +305,31 @@ export function ProductEditor({ id }: { id?: string }) {
                         {form.variants.length > 1 && <Button size="icon" variant="ghost" icon={Trash2} className="text-bad" aria-label={t('Retirer', 'Remove')} onClick={() => set('variants', form.variants.filter((_, idx) => idx !== i))} />}
                       </div>
                     </div>
+                    {/* Les deux prix côte à côte : ce que paie une cliente, et ce que paie un revendeur validé (prix fixe, quelle que soit la quantité) */}
+                    <div className="mb-3 grid grid-cols-2 gap-3 rounded-2xl bg-soft p-3">
+                      <Field label={t('Prix client', 'Customer price')} required hint={t('Prix affiché au public', 'Price shown to the public')}>
+                        <MoneyInput cents={v.priceCents} onChange={(c) => setVariant(i, { priceCents: c ?? 0 })} />
+                      </Field>
+                      <Field
+                        label={t('Prix vendeur', 'Trade price')}
+                        error={v.resellerPriceCents != null && v.resellerPriceCents >= v.priceCents ? t('Doit être inférieur au prix client', 'Must be lower than the customer price') : undefined}
+                        hint={
+                          v.resellerPriceCents == null
+                            ? t('Facultatif · fixe, quelle que soit la quantité', 'Optional · fixed, whatever the quantity')
+                            : [
+                                `−${Math.round((1 - v.resellerPriceCents / Math.max(v.priceCents, 1)) * 100)} % ${t('vs prix client', 'vs customer price')}`,
+                                v.costCents != null && v.resellerPriceCents > 0 ? `${t('marge', 'margin')} ${Math.round(((v.resellerPriceCents - v.costCents) / v.resellerPriceCents) * 100)} %` : null,
+                              ]
+                                .filter(Boolean)
+                                .join(' · ')
+                        }
+                      >
+                        <MoneyInput cents={v.resellerPriceCents} onChange={(c) => setVariant(i, { resellerPriceCents: c })} placeholder={t('ex. 11,00', 'e.g. 11.00')} />
+                      </Field>
+                    </div>
                     <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-4">
                       <Field label={t('Contenance', 'Size')}><Input value={v.volume} onChange={(e) => setVariant(i, { volume: e.target.value })} placeholder="250 ml" /></Field>
                       <Field label="SKU" required><Input value={v.sku} onChange={(e) => setVariant(i, { sku: e.target.value })} placeholder="HUILE-250" /></Field>
-                      <Field label={t('Prix', 'Price')} required><MoneyInput cents={v.priceCents} onChange={(c) => setVariant(i, { priceCents: c ?? 0 })} /></Field>
                       <Field label={t('Prix barré', 'Compare-at')}><MoneyInput cents={v.compareAtCents} onChange={(c) => setVariant(i, { compareAtCents: c })} /></Field>
                       <Field label={v.id ? t('Stock (via « Stock »)', 'Stock (use “Stock”)') : t('Stock initial', 'Initial stock')}><Input type="number" min={0} value={v.stock} disabled={!!v.id || !editing} onChange={(e) => setVariant(i, { stock: Math.max(0, Number(e.target.value) || 0) })} /></Field>
                       <Field label={t("Seuil d'alerte", 'Alert threshold')}><Input type="number" min={0} value={v.lowStockThreshold} onChange={(e) => setVariant(i, { lowStockThreshold: Math.max(0, Number(e.target.value) || 0) })} /></Field>

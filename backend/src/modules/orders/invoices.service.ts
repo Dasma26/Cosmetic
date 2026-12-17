@@ -30,7 +30,7 @@ const STRINGS = {
     paid: 'Payée par carte le',
     thanks: 'Merci pour votre confiance.',
     siret: 'SIRET',
-    resellerDiscount: 'Remise revendeur',
+    resellerDiscount: 'Prix vendeur (remise)',
     vatNo: 'TVA intracom.',
     pickingSlip: 'BON DE PRÉPARATION',
     sku: 'Référence',
@@ -58,7 +58,7 @@ const STRINGS = {
     paid: 'Paid by card on',
     thanks: 'Thank you for your trust.',
     siret: 'Company ID',
-    resellerDiscount: 'Reseller discount',
+    resellerDiscount: 'Trade price (discount)',
     vatNo: 'VAT no.',
     pickingSlip: 'PICKING SLIP',
     sku: 'SKU',
@@ -215,7 +215,7 @@ export class InvoicesService {
     };
     row(L.subtotal, money(order.subtotalCents));
     if (order.discountCents) {
-      const label = pro ? `${L.resellerDiscount} ${pro.percent} %` : L.discount;
+      const label = pro ? L.resellerDiscount : L.discount;
       row(`${label}${order.promoCode ? ` + ${order.promoCode}` : ''}`, money(-order.discountCents));
     }
     row(L.shipping, money(order.shippingCents));

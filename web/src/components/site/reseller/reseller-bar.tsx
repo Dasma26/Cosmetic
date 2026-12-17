@@ -1,33 +1,27 @@
 'use client';
 
 import { motion } from 'framer-motion';
-import { BadgePercent, Handshake } from 'lucide-react';
+import { BadgeCheck, Handshake } from 'lucide-react';
 import { useCart } from '@/lib/cart';
 import { cx } from '@/lib/format';
 import { useI18n } from '@/lib/i18n';
 
-/** Panier d'un revendeur : progression vers le tarif professionnel et le palier suivant */
+/** Panier d'un revendeur : progression vers le minimum de commande qui débloque les prix vendeur */
 export function ResellerBar({ className }: { className?: string }) {
-  const { t, L } = useI18n();
+  const { t } = useI18n();
   const { cart } = useCart();
   const r = cart?.reseller;
   if (!r || !cart.itemCount) return null;
-  const target = r.nextTier?.minQty ?? r.quantity;
-  const pct = Math.min(100, Math.round((r.quantity / Math.max(target, 1)) * 100));
+  const pct = Math.min(100, Math.round((r.quantity / Math.max(r.minQty, 1)) * 100));
   return (
     <div className={cx(className)}>
       <p className="mb-1.5 flex items-start gap-2 text-sm">
-        {r.active ? <BadgePercent className="mt-0.5 h-4 w-4 shrink-0 text-ok" /> : <Handshake className="mt-0.5 h-4 w-4 shrink-0 text-primary" />}
+        {r.active ? <BadgeCheck className="mt-0.5 h-4 w-4 shrink-0 text-ok" /> : <Handshake className="mt-0.5 h-4 w-4 shrink-0 text-primary" />}
         <span>
           {r.active ? (
-            <>
-              <span className="font-medium text-ok">
-                {t('Tarif revendeur', 'Trade price')} −{r.percent} %{r.tierName ? ` · ${L(r.tierName)}` : ''}
-              </span>
-              {r.nextTier && <span className="text-muted"> {t(`— encore ${r.nextTier.missingQty} pour −${r.nextTier.percent} %`, `— ${r.nextTier.missingQty} more for −${r.nextTier.percent}%`)}</span>}
-            </>
+            <span className="font-medium text-ok">{t('Prix vendeur appliqué sur votre commande', 'Trade prices applied to your order')}</span>
           ) : (
-            t(`Encore ${r.missingQty} article(s) pour votre remise revendeur de ${r.nextTier?.percent ?? 0} % (minimum ${r.minQty}).`, `${r.missingQty} more item(s) to get your ${r.nextTier?.percent ?? 0}% trade discount (minimum ${r.minQty}).`)
+            t(`Encore ${r.missingQty} article(s) pour débloquer vos prix vendeur (minimum ${r.minQty}).`, `${r.missingQty} more item(s) to unlock your trade prices (minimum ${r.minQty}).`)
           )}
         </span>
       </p>

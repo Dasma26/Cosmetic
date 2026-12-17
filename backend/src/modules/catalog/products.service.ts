@@ -266,6 +266,7 @@ export class ProductsService {
             priceCents: v.priceCents,
             compareAtCents: v.compareAtCents,
             costCents: v.costCents,
+            resellerPriceCents: v.resellerPriceCents,
             weightGrams: v.weightGrams,
             lowStockThreshold: v.lowStockThreshold,
             isDefault: v.isDefault,
@@ -489,6 +490,9 @@ export class ProductsService {
       const toRemove = existing.filter((v) => !keep.has(v.id)).map((v) => v.id);
       if (toRemove.length) await tx.productVariant.deleteMany({ where: { id: { in: toRemove } } });
 
+      for (const v of dto.variants) {
+        if (v.resellerPriceCents != null && v.resellerPriceCents >= v.priceCents) throw new BadRequestException(`Prix vendeur de « ${v.volume || v.sku} » : il doit être inférieur au prix client (${(v.priceCents / 100).toFixed(2).replace('.', ',')} €)`);
+      }
       const hasDefault = dto.variants.some((v) => v.isDefault);
       for (const [position, v] of dto.variants.entries()) {
         const data = {
@@ -498,6 +502,7 @@ export class ProductsService {
           priceCents: v.priceCents,
           compareAtCents: v.compareAtCents ?? null,
           costCents: v.costCents ?? null,
+          resellerPriceCents: v.resellerPriceCents ?? null,
           lowStockThreshold: v.lowStockThreshold,
           weightGrams: v.weightGrams,
           barcode: v.barcode,

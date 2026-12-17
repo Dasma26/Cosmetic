@@ -45,11 +45,11 @@ export class ResellerPricingService {
   }
 
   /** null : la personne n'est pas revendeur (tarif public) */
-  async quote(tenantId: string, userId: string | null | undefined, cart: { quantity: number; subtotalCents: number }): Promise<CartResellerQuote | null> {
+  async quote(tenantId: string, userId: string | null | undefined, cart: { quantity: number; subtotalCents: number; resellerSavingsCents: number }): Promise<CartResellerQuote | null> {
     const active = await this.activeProfile(tenantId, userId);
     if (!active) return null;
     const { profile, settings } = active;
-    const quote = computeResellerQuote(settings, { ...cart, paidOrders: await this.paidOrders(tenantId, profile.id), customPercent: profile.customDiscountPercent });
+    const quote = computeResellerQuote(settings, { ...cart, paidOrders: await this.paidOrders(tenantId, profile.id) });
     return {
       ...quote,
       profileId: profile.id,

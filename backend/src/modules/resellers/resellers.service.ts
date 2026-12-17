@@ -14,7 +14,7 @@ import { TenantsService } from '../tenants/tenants.service';
 import type { AdminCreateDto, AdminUpdateDto, ApplyDto, BulkCartDto, CompanyDto, LocatorDto, ResellerQuery } from './reseller.dto';
 import { ResellerPricingService } from './reseller-pricing';
 import { RESELLER_TERMS_SLUG } from './reseller-terms';
-import { ResellerSettings, sortedTiers } from './reseller.rules';
+import { ResellerSettings } from './reseller.rules';
 
 const PAID = ['PAID', 'PARTIALLY_REFUNDED'] as const;
 
@@ -90,7 +90,6 @@ export class ResellersService {
       enabled: true as const,
       firstOrderMinQty: s.firstOrderMinQty,
       reorderMinQty: s.reorderMinQty,
-      tiers: sortedTiers(s.tiers),
       allowPromoCodes: s.allowPromoCodes,
       shippingMode: s.shippingMode,
       freeShippingFromCents: s.freeShippingFromCents,
@@ -99,9 +98,21 @@ export class ResellersService {
       intro: s.intro,
       advantages: s.advantages,
       termsSlug: RESELLER_TERMS_SLUG,
-      /** Prix public moyen d'un article : sert d'exemple au simulateur */
+      /** Économie moyenne du prix vendeur par rapport au prix client, en % (null : aucun prix vendeur renseigné) */
+      savingPercent: await this.averageSavingPercent(tenantId),
+      /** Prix public moyen d'un article */
       averagePriceCents: Math.round(average._avg.priceCents ?? 0),
     };
+  }
+
+  private async averageSavingPercent(tenantId: string): Promise<number | null> {
+    const rows = await this.prisma.productVariant.findMany({
+      where: { tenantId, isActive: true, resellerPriceCents: { not: null }, product: this.visibleProducts(tenantId) },
+      select: { priceCents: true, resellerPriceCents: true },
+    });
+    const valid = rows.filter((r) => r.resellerPriceCents != null && r.resellerPriceCents < r.priceCents);
+    if (!valid.length) return null;
+    return Math.round(valid.reduce((s, r) => s + (1 - (r.resellerPriceCents as number) / r.priceCents) * 100, 0) / valid.length);
   }
 
   async apply(tenant: Tenant, auth: AuthUser | undefined, dto: ApplyDto) {
@@ -221,7 +232,6 @@ export class ResellersService {
         firstOrder: paidOrders === 0,
         firstOrderMinQty: s.firstOrderMinQty,
         reorderMinQty: s.reorderMinQty,
-        tiers: sortedTiers(s.tiers),
         allowPromoCodes: s.allowPromoCodes,
         shippingMode: s.shippingMode,
         freeShippingFromCents: s.freeShippingFromCents,
@@ -267,7 +277,19 @@ export class ResellersService {
     return this.me(tenantId, userId);
   }
 
-  /** Catalogue de commande rapide : prix publics conseillés et stock (le tarif pro dépend de la quantité totale) */
+  /** Prix vendeur de chaque déclinaison (variantId → centimes) : uniquement pour un revendeur validé, jamais dans l'API publique */
+  async prices(tenantId: string, userId: string) {
+    await this.requireActive(tenantId, userId);
+    const rows = await this.prisma.productVariant.findMany({
+      where: { tenantId, isActive: true, resellerPriceCents: { not: null } },
+      select: { id: true, priceCents: true, resellerPriceCents: true },
+    });
+    const prices: Record<string, number> = {};
+    for (const r of rows) if (r.resellerPriceCents != null && r.resellerPriceCents < r.priceCents) prices[r.id] = r.resellerPriceCents;
+    return { prices };
+  }
+
+  /** Catalogue de commande rapide : prix client, prix vendeur et stock */
   async catalogue(tenantId: string, userId: string) {
     await this.requireActive(tenantId, userId);
     const products = await this.prisma.product.findMany({
@@ -291,7 +313,7 @@ export class ResellersService {
         photos: p.images.map((i) => ({ id: i.media.id, thumbUrl: presentMedia(i.media)?.thumbUrl ?? presentMedia(i.media)?.url ?? null })),
         variants: variants
           .filter((v) => v.productId === p.id)
-          .map((v) => ({ id: v.id, sku: v.sku, name: v.name, volume: v.volume, priceCents: v.priceCents, available: availableStock(v) })),
+          .map((v) => ({ id: v.id, sku: v.sku, name: v.name, volume: v.volume, priceCents: v.priceCents, resellerPriceCents: v.resellerPriceCents, available: availableStock(v) })),
       }))
       .filter((p) => p.variants.length);
   }
@@ -461,7 +483,7 @@ export class ResellersService {
       orderBy: [{ product: { position: 'asc' } }, { position: 'asc' }],
       include: { product: { select: { id: true, name: true } } },
     });
-    return variants.map((v) => ({ id: v.id, productId: v.product.id, productName: v.product.name, variantName: v.name, volume: v.volume, sku: v.sku, priceCents: v.priceCents, costCents: v.costCents }));
+    return variants.map((v) => ({ id: v.id, productId: v.product.id, productName: v.product.name, variantName: v.name, volume: v.volume, sku: v.sku, priceCents: v.priceCents, resellerPriceCents: v.resellerPriceCents, costCents: v.costCents }));
   }
 
   async list(tenantId: string, q: ResellerQuery) {
@@ -553,7 +575,6 @@ export class ResellersService {
         ...(dto.salesChannel ? { salesChannel: dto.salesChannel } : {}),
         volumeEstimate: dto.volumeEstimate || null,
         adminNotes: dto.adminNotes || null,
-        customDiscountPercent: dto.customDiscountPercent ?? null,
         ...(dto.showInLocator === undefined ? {} : { showInLocator: dto.showInLocator }),
       },
     });

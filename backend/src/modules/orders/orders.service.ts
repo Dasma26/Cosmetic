@@ -134,7 +134,7 @@ export class OrdersService {
           billingAddress: invoiceAddress as unknown as Prisma.InputJsonValue,
           resellerId: pro?.profileId,
           resellerInfo: pro
-            ? { companyName: pro.companyName, siret: pro.siret, percent: pro.percent, tierName: pro.tierName, discountCents: pro.discountCents }
+            ? { companyName: pro.companyName, siret: pro.siret, percent: pro.percent, discountCents: pro.discountCents }
             : undefined,
           shippingRateId: option.id,
           shippingMethodName: this.methodName(option.name, locale),

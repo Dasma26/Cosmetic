@@ -44,7 +44,7 @@ function Content({ r }: { r: Detail }) {
   const confirm = useConfirm();
   const router = useRouter();
   const qc = useQueryClient();
-  const initial = () => ({ form: toForm(r), custom: r.customDiscountPercent == null ? '' : String(r.customDiscountPercent), show: r.showInLocator });
+  const initial = () => ({ form: toForm(r), show: r.showInLocator });
   const [state, setState] = useState(initial);
   const [editing, setEditing] = useState(false);
   const [busy, setBusy] = useState<string | null>(null);
@@ -114,7 +114,7 @@ function Content({ r }: { r: Detail }) {
 
   const save = async () => {
     const { email: _email, ...fields } = state.form as ResellerForm;
-    const data = await api.patch<Detail>(`/admin/resellers/${r.id}`, { ...fields, customDiscountPercent: state.custom ? Number(state.custom) : null, showInLocator: state.show });
+    const data = await api.patch<Detail>(`/admin/resellers/${r.id}`, { ...fields, showInLocator: state.show });
     setEditing(false);
     refresh(data);
     toast.success(t('Fiche enregistrée', 'Record saved'));
@@ -160,11 +160,8 @@ function Content({ r }: { r: Detail }) {
           <Section title={t('Fiche revendeur', 'Reseller record')}>
             <ResellerFields value={state.form} onChange={(form) => setState((s) => ({ ...s, form }))} lockEmail />
           </Section>
-          <Section title={t('Conditions particulières', 'Special terms')}>
-            <Field label={t('Remise négociée (%)', 'Negotiated discount (%)')} hint={t('Vide : remise du palier atteint. Le minimum de commande reste applicable.', 'Empty: tier discount. The order minimum still applies.')}>
-              <Input inputMode="numeric" value={state.custom} placeholder="—" onChange={(e) => setState((s) => ({ ...s, custom: e.target.value.replace(/\D/g, '').slice(0, 2) }))} />
-            </Field>
-            <div className="mt-4">
+          <Section title={t('Visibilité', 'Visibility')}>
+            <div>
               <Switch checked={state.show} onChange={(show) => setState((s) => ({ ...s, show }))} label={t('Visible sur « Où nous trouver »', 'Shown on “Where to find us”')} description={r.publicCity ? [r.publicName, r.publicCity].filter(Boolean).join(' · ') : t('Le revendeur doit d’abord remplir sa fiche publique.', 'The reseller must fill in the public details first.')} />
             </div>
           </Section>

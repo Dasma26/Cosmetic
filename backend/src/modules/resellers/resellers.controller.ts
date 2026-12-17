@@ -66,6 +66,11 @@ export class ResellerAccountController {
     return this.resellers.updateLocator(tenantId, user.id, dto);
   }
 
+  @Get('prices')
+  prices(@TenantId() tenantId: string, @CurrentUser() user: AuthUser) {
+    return this.resellers.prices(tenantId, user.id);
+  }
+
   @Get('catalogue')
   catalogue(@TenantId() tenantId: string, @CurrentUser() user: AuthUser) {
     return this.resellers.catalogue(tenantId, user.id);

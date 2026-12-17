@@ -114,7 +114,7 @@ export default function AdminOrderPage({ params }: { params: Promise<{ id: strin
             </ul>
             <dl className="space-y-1.5 border-t border-line p-5 text-sm">
               <Row label={t('Sous-total', 'Subtotal')} value={money(o.subtotalCents, o.currency)} />
-              {o.discountCents > 0 && <Row label={`${o.reseller ? `${t('Remise revendeur', 'Reseller discount')} ${o.reseller.percent} %` : t('Remise', 'Discount')}${o.promoCode ? ` (${o.promoCode})` : ''}`} value={`− ${money(o.discountCents, o.currency)}`} />}
+              {o.discountCents > 0 && <Row label={`${o.reseller ? t('Prix vendeur (remise)', 'Trade price (discount)') : t('Remise', 'Discount')}${o.promoCode ? ` (${o.promoCode})` : ''}`} value={`− ${money(o.discountCents, o.currency)}`} />}
               <Row label={`${t('Livraison', 'Shipping')}${o.shippingMethodName ? ` · ${L(o.shippingMethodName as never)}` : ''}`} value={money(o.shippingCents, o.currency)} />
               {o.taxCents > 0 && <Row label={t('dont TVA', 'incl. VAT')} value={money(o.taxCents, o.currency)} />}
               <Row label={t('Total', 'Total')} value={money(o.totalCents, o.currency)} strong />

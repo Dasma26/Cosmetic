@@ -12,6 +12,8 @@ export interface CartLine {
   sku: string | null;
   image: MediaImage | null;
   unitPriceCents: number;
+  /** Prix vendeur unitaire appliqué (revendeur ayant atteint le minimum de commande) */
+  resellerUnitCents?: number | null;
   compareAtCents: number | null;
   quantity: number;
   totalCents: number;

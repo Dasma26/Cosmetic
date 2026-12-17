@@ -38,7 +38,7 @@ export class SettingsService {
     if (!SETTINGS_SECTIONS.includes(section as SettingsSection)) throw new BadRequestException('Section inconnue');
     if (!isObj(body)) throw new BadRequestException('Valeurs invalides');
     this.validate(section as SettingsSection, body);
-    // Les règles revendeurs se contrôlent sur l'ensemble (paliers et minimums dépendent les uns des autres)
+    // Les règles revendeurs se contrôlent sur l'ensemble (minimums et limites dépendent les uns des autres)
     if (section === 'reseller') {
       const error = resellerSettingsError(deepMerge((await this.tenants.getSettings(tenantId)).reseller, body));
       if (error) throw new BadRequestException(error);

@@ -11,7 +11,7 @@ import { useCart } from '@/lib/cart';
 import { cx } from '@/lib/format';
 import { useDebounce } from '@/lib/hooks';
 import { useI18n } from '@/lib/i18n';
-import { CHANNELS, COUNTRIES, estimate, type ResellerMe, type ResellerProfile } from '@/lib/reseller';
+import { CHANNELS, COUNTRIES, type ResellerMe, type ResellerProfile } from '@/lib/reseller';
 import type { Localized, MediaImage } from '@/lib/types';
 import { Picture } from '@/components/site/picture';
 import { Button } from '@/components/ui/button';
@@ -31,7 +31,7 @@ interface CatalogueProduct {
   subtitle: Localized | null;
   image: MediaImage | null;
   photos: { id: string; thumbUrl: string | null }[];
-  variants: { id: string; sku: string; name: Localized | null; volume: string | null; priceCents: number; available: number }[];
+  variants: { id: string; sku: string; name: Localized | null; volume: string | null; priceCents: number; resellerPriceCents: number | null; available: number }[];
 }
 
 export function ResellerSpace() {
@@ -127,7 +127,7 @@ export function ResellerSpace() {
       </nav>
       <Tabs className="hidden sm:block" value={tab} onChange={setTab} tabs={tabs} />
       <motion.div key={tab} initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} className="mt-4">
-        {tab === 'order' && <OrderPad rules={rules} customPercent={profile.customDiscountPercent} />}
+        {tab === 'order' && <OrderPad rules={rules} />}
         {tab === 'history' && <History onOrder={() => setTab('order')} />}
         {tab === 'kit' && <SalesKit />}
         {tab === 'preview' && <Preview />}
@@ -144,8 +144,8 @@ export function ResellerSpace() {
 
 const useCatalogue = () => useQuery({ queryKey: ['account', 'reseller', 'catalogue'], queryFn: () => api.get<CatalogueProduct[]>('/account/reseller/catalogue') });
 
-/** Commande rapide : toutes les références sur un écran, remise calculée en direct */
-function OrderPad({ rules, customPercent }: { rules: NonNullable<ResellerMe['rules']>; customPercent: number | null }) {
+/** Commande rapide : toutes les références sur un écran ; le prix vendeur est fixe, seul le minimum de commande le débloque */
+function OrderPad({ rules }: { rules: NonNullable<ResellerMe['rules']> }) {
   const { t, L, money } = useI18n();
   const toast = useToast();
   const { cart, refresh, openDrawer } = useCart();
@@ -170,10 +170,10 @@ function OrderPad({ rules, customPercent }: { rules: NonNullable<ResellerMe['rul
   const all = products.flatMap((p) => p.variants);
   const totalQty = all.reduce((s, v) => s + (selected[v.id] ?? 0), 0);
   const publicTotal = all.reduce((s, v) => s + (selected[v.id] ?? 0) * v.priceCents, 0);
-  const r = estimate(rules, totalQty, rules.minQty, customPercent);
-  const discount = Math.round((publicTotal * r.percent) / 100);
-  const target = r.next?.qty ?? totalQty;
-  const progress = Math.min(100, Math.round((totalQty / Math.max(target, 1)) * 100));
+  const active = totalQty >= rules.minQty;
+  const proPrice = (v: { priceCents: number; resellerPriceCents: number | null }) => (v.resellerPriceCents != null && v.resellerPriceCents < v.priceCents ? v.resellerPriceCents : null);
+  const discount = active ? all.reduce((s, v) => s + (selected[v.id] ?? 0) * (v.priceCents - (proPrice(v) ?? v.priceCents)), 0) : 0;
+  const progress = Math.min(100, Math.round((totalQty / Math.max(rules.minQty, 1)) * 100));
   const set = (id: string, n: number, max: number) => setQuantities((prev) => ({ ...(prev ?? {}), [id]: Math.max(0, Math.min(n, max, rules.maxPerLine)) }));
 
   const submit = async () => {
@@ -216,8 +216,14 @@ function OrderPad({ rules, customPercent }: { rules: NonNullable<ResellerMe['rul
                     <div className="min-w-[13rem] flex-1">
                       <p className="text-sm font-medium">{label}</p>
                       <p className="text-xs text-muted">
-                        {t('Conseillé', 'RRP')} {money(v.priceCents)}
-                        {r.active && <strong className="ml-1.5 text-ok">→ {money(Math.round(v.priceCents * (1 - r.percent / 100)))}</strong>}
+                        {proPrice(v) != null ? (
+                          <>
+                            <strong className={cx('text-sm', active ? 'text-ok' : 'text-primary')}>{money(proPrice(v) as number)}</strong>
+                            <span className="ml-1.5">{t('prix vendeur', 'trade price')} · <s>{money(v.priceCents)}</s></span>
+                          </>
+                        ) : (
+                          <>{t('Prix', 'Price')} {money(v.priceCents)}</>
+                        )}
                         {v.available <= 0 ? <span className="ml-1.5 text-bad">{t('Épuisé', 'Out of stock')}</span> : v.available < 20 && <span className="ml-1.5 text-warn">{t(`Stock : ${v.available}`, `Stock: ${v.available}`)}</span>}
                       </p>
                     </div>
@@ -239,15 +245,13 @@ function OrderPad({ rules, customPercent }: { rules: NonNullable<ResellerMe['rul
       <div className="sticky bottom-[calc(4.5rem+env(safe-area-inset-bottom))] z-20 mt-4 lg:bottom-4">
         <motion.div initial={{ y: 30, opacity: 0 }} animate={{ y: 0, opacity: 1 }} className="card p-3 shadow-2xl sm:p-4">
           <div className="h-1.5 overflow-hidden rounded-full bg-soft">
-            <motion.div className={cx('h-full rounded-full', r.active ? 'bg-ok' : 'bg-primary')} animate={{ width: `${progress}%` }} transition={{ type: 'spring', stiffness: 90, damping: 18 }} />
+            <motion.div className={cx('h-full rounded-full', active ? 'bg-ok' : 'bg-primary')} animate={{ width: `${progress}%` }} transition={{ type: 'spring', stiffness: 90, damping: 18 }} />
           </div>
           <p className="mt-2 text-xs text-muted">
-            {!r.active ? (
-              t(`Encore ${rules.minQty - totalQty} article(s) pour débloquer −${r.next?.percent} %`, `${rules.minQty - totalQty} more item(s) to unlock −${r.next?.percent}%`)
-            ) : r.next ? (
-              <><strong className="text-ok">−{r.percent} %</strong> {t(`· encore ${r.next.qty - totalQty} pour −${r.next.percent} %`, `· ${r.next.qty - totalQty} more for −${r.next.percent}%`)}</>
+            {active ? (
+              <strong className="text-ok">{t('Prix vendeur appliqué sur votre commande', 'Trade prices applied to your order')}</strong>
             ) : (
-              <strong className="text-ok">{t(`Meilleure remise obtenue : −${r.percent} %`, `Best discount reached: −${r.percent}%`)}</strong>
+              t(`Encore ${rules.minQty - totalQty} article(s) pour débloquer vos prix vendeur (minimum ${rules.minQty})`, `${rules.minQty - totalQty} more item(s) to unlock your trade prices (minimum ${rules.minQty})`)
             )}
           </p>
           <div className="mt-2 flex items-center justify-between gap-3">

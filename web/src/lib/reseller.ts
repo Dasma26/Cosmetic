@@ -1,13 +1,6 @@
 /** Programme revendeurs : types partagés et calcul indicatif (le montant facturé est toujours celui du serveur). */
 import type { Localized } from './types';
 
-export interface ResellerTier {
-  id: string;
-  name: Localized;
-  minQty: number;
-  percent: number;
-}
-
 export interface ResellerAdvantage {
   icon: string;
   title: Localized;
@@ -21,7 +14,6 @@ export interface ResellerRules {
   enabled: boolean;
   firstOrderMinQty: number;
   reorderMinQty: number;
-  tiers: ResellerTier[];
   allowPromoCodes: boolean;
   maxPerLine: number;
   shippingMode: ResellerShippingMode;
@@ -35,7 +27,7 @@ export interface ResellerRules {
 
 export type ResellerProgram =
   | { enabled: false }
-  | (Omit<ResellerRules, 'enabled' | 'maxPerLine' | 'minMarginPercent'> & { enabled: true; termsSlug: string; averagePriceCents: number });
+  | (Omit<ResellerRules, 'enabled' | 'maxPerLine' | 'minMarginPercent'> & { enabled: true; termsSlug: string; averagePriceCents: number; savingPercent: number | null });
 
 /** Présent dans le panier d'un revendeur validé */
 export interface CartResellerInfo {
@@ -44,10 +36,9 @@ export interface CartResellerInfo {
   minQty: number;
   quantity: number;
   missingQty: number;
+  /** Remise moyenne du panier en % (indicatif) */
   percent: number;
-  tierName: Localized | null;
   discountCents: number;
-  nextTier: { name: Localized; percent: number; minQty: number; missingQty: number } | null;
   companyName: string;
   allowPromoCodes: boolean;
 }
@@ -70,7 +61,6 @@ export interface ResellerProfile {
   volumeEstimate: string | null;
   message: string | null;
   adminNotes?: string | null;
-  customDiscountPercent: number | null;
   termsAcceptedAt: string | null;
   approvedAt: string | null;
   decisionReason: string | null;
@@ -85,21 +75,8 @@ export interface ResellerProfile {
   createdAt: string;
 }
 
-export const sortTiers = (tiers: ResellerTier[]) => [...tiers].sort((a, b) => a.minQty - b.minQty);
-
-/** Même règle que le serveur : minimum de commande, puis palier atteint (ou remise négociée) */
-export function estimate(rules: { tiers: ResellerTier[] }, quantity: number, minQty: number, customPercent?: number | null) {
-  const tiers = sortTiers(rules.tiers);
-  const active = quantity >= minQty;
-  const reached = [...tiers].reverse().find((t) => quantity >= t.minQty) ?? null;
-  const percent = active ? (customPercent ?? reached?.percent ?? 0) : 0;
-  const next = !active
-    ? { qty: minQty, percent: customPercent ?? [...tiers].reverse().find((t) => minQty >= t.minQty)?.percent ?? tiers[0]?.percent ?? 0 }
-    : customPercent == null
-      ? (tiers.filter((t) => t.minQty > quantity).map((t) => ({ qty: t.minQty, percent: t.percent }))[0] ?? null)
-      : null;
-  return { active, percent, tier: active && customPercent == null ? reached : null, next };
-}
+/** Prix vendeur de chaque déclinaison (variantId → centimes), réservé au revendeur validé */
+export type ResellerPrices = Record<string, number>;
 
 export const CHANNELS: Record<string, { fr: string; en: string }> = {
   SALON: { fr: 'Salon de coiffure', en: 'Hair salon' },
@@ -141,7 +118,6 @@ export interface ResellerMe {
     firstOrder: boolean;
     firstOrderMinQty: number;
     reorderMinQty: number;
-    tiers: ResellerTier[];
     allowPromoCodes: boolean;
     shippingMode: ResellerShippingMode;
     freeShippingFromCents: number;

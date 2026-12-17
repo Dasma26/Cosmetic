@@ -374,6 +374,8 @@ model ProductVariant {
   priceCents        Int
   compareAtCents    Int?
   costCents         Int?
+  /// Prix vendeur (revendeurs validés) : unique, indépendant de la quantité achetée
+  resellerPriceCents Int?
   stock             Int      @default(0)
   lowStockThreshold Int      @default(5)
   weightGrams       Int      @default(0)

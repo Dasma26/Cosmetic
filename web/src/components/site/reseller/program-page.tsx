@@ -9,7 +9,7 @@ import { api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { cx } from '@/lib/format';
 import { useI18n } from '@/lib/i18n';
-import { CHANNELS, COUNTRIES, estimate, type ResellerProfile, type ResellerProgram } from '@/lib/reseller';
+import { CHANNELS, COUNTRIES, type ResellerProfile, type ResellerProgram } from '@/lib/reseller';
 import { Button } from '@/components/ui/button';
 import { ErrorState, PageLoader } from '@/components/ui/feedback';
 import { Checkbox, Field, Input, Select, Textarea } from '@/components/ui/form';
@@ -23,7 +23,7 @@ type Program = Extract<ResellerProgram, { enabled: true }>;
 
 export function ResellerProgramPage() {
   const { t } = useI18n();
-  usePageMeta(t('Devenir revendeur', 'Become a reseller'), t('Revendez Les Soins Dasma à des tarifs professionnels dégressifs.', 'Resell Les Soins Dasma with volume trade pricing.'));
+  usePageMeta(t('Devenir revendeur', 'Become a reseller'), t('Revendez Les Soins Dasma avec un prix vendeur fixe sur chaque produit.', 'Resell Les Soins Dasma with a fixed trade price on every product.'));
   const { data, isLoading, isError, refetch } = useQuery({ queryKey: ['reseller', 'program'], queryFn: () => api.get<ResellerProgram>('/reseller/program') });
 
   if (isLoading) return <PageLoader />;
@@ -54,7 +54,7 @@ function Content({ program }: { program: Program }) {
     [t('Votre demande', 'Your application'), t('Vous remplissez le formulaire ci-dessous.', 'Fill in the form below.')],
     [t('Échange avec nous', 'A conversation'), t('Nous discutons ensemble de votre activité et de vos besoins.', 'We discuss your business and needs together.')],
     [t('Validation', 'Approval'), t('Votre espace revendeur est activé et vous recevez un e-mail.', 'Your reseller area opens and you get an email.')],
-    [t('Vous commandez', 'You order'), t('La remise s’applique automatiquement dans votre panier.', 'The discount applies automatically in your cart.')],
+    [t('Vous commandez', 'You order'), t('Le prix vendeur s’applique automatiquement dans votre panier.', 'Your trade price applies automatically in your cart.')],
   ];
 
   return (
@@ -76,7 +76,7 @@ function Content({ program }: { program: Program }) {
           </motion.p>
           <motion.div initial={{ opacity: 0, y: 18 }} animate={{ opacity: 1, y: 0 }} transition={{ delay: 0.24 }} className="mt-5 grid grid-cols-2 gap-2 sm:flex sm:justify-center sm:gap-3">
             <Button icon={Send} className="!px-2 !text-[13px] sm:!px-5 sm:!text-sm" onClick={() => scrollTo('demande')}>{t('Faire ma demande', 'Apply now')}</Button>
-            <Button variant="outline" icon={ArrowDown} className="!px-2 !text-[13px] sm:!px-5 sm:!text-sm" onClick={() => scrollTo('simulateur')}>{t('Simuler mes tarifs', 'Estimate my prices')}</Button>
+            <Button variant="outline" icon={ArrowDown} className="!px-2 !text-[13px] sm:!px-5 sm:!text-sm" onClick={() => scrollTo('simulateur')}>{t('Estimer mon gain', 'Estimate my savings')}</Button>
           </motion.div>
           <ul className="mt-5 flex flex-wrap justify-center gap-1.5 sm:gap-2">
             {conditions.map((c, i) => (
@@ -134,42 +134,35 @@ function Content({ program }: { program: Program }) {
   );
 }
 
-/** Paliers + curseur : la personne voit tout de suite sa remise selon la quantité */
+/** Prix vendeur fixe + curseur : la personne voit son économie estimée, sans paliers ni calcul compliqué */
 function Simulator({ program }: { program: Program }) {
-  const { t, L, money } = useI18n();
-  const top = program.tiers[program.tiers.length - 1]?.minQty ?? program.firstOrderMinQty;
-  const max = Math.max(Math.ceil((top * 1.5) / 10) * 10, program.firstOrderMinQty + 10);
+  const { t, money } = useI18n();
+  const max = Math.max(Math.ceil((program.firstOrderMinQty * 3) / 10) * 10, program.firstOrderMinQty + 10);
   const [qty, setQty] = useState(program.firstOrderMinQty);
   const [first, setFirst] = useState(true);
   const minQty = first ? program.firstOrderMinQty : program.reorderMinQty;
-  const r = estimate(program, qty, minQty);
+  const active = qty >= minQty;
+  const percent = program.savingPercent ?? 0;
   const publicTotal = qty * program.averagePriceCents;
-  const discount = Math.round((publicTotal * r.percent) / 100);
+  const discount = Math.round((publicTotal * percent) / 100);
 
   return (
-    <section id="simulateur" className="mx-auto max-w-5xl scroll-mt-20 px-4 py-6 sm:px-6 sm:py-12">
-      <h2 className="text-center text-lg font-semibold leading-snug sm:text-2xl">{t('Plus vous commandez, plus vous économisez', 'The more you order, the more you save')}</h2>
-      {/* Tous les paliers sur une seule ligne, quel que soit leur nombre : le texte suit la largeur de chaque carte */}
-      <div className={cx('mt-4 grid sm:gap-3', program.tiers.length > 4 ? 'gap-1' : 'gap-2')} style={{ gridTemplateColumns: `repeat(${program.tiers.length}, minmax(0, 1fr))` }}>
-        {program.tiers.map((tier, i) => {
-          const active = r.active && r.tier?.id === tier.id;
-          return (
-            <motion.button
-              key={tier.id}
-              type="button"
-              {...appear(i)}
-              whileTap={{ scale: 0.96 }}
-              onClick={() => setQty(Math.max(tier.minQty, minQty))}
-              aria-pressed={active}
-              className={cx('relative min-w-0 rounded-2xl border px-1 py-2.5 text-center transition-colors [container-type:inline-size] sm:py-4', active ? 'border-primary bg-primary text-on-primary shadow-lg' : 'border-line bg-canvas hover:border-primary/50')}
-            >
-              <span className={cx('block truncate text-[clamp(0.5rem,11cqw,0.75rem)] font-semibold uppercase opacity-80', program.tiers.length > 4 ? 'tracking-normal' : 'tracking-[0.08em]')}>{L(tier.name)}</span>
-              <span className="mt-1 block whitespace-nowrap font-heading text-[clamp(0.9rem,25cqw,1.9rem)] font-semibold leading-none">−{tier.percent}%</span>
-              <span className="mt-1.5 block text-[clamp(0.55rem,11cqw,0.75rem)] leading-tight opacity-80">{t(`dès ${tier.minQty} art.`, `from ${tier.minQty} pcs`)}</span>
-              {active && <motion.span layoutId="tier-check" className="absolute -right-1 -top-1.5 grid h-4 w-4 place-items-center rounded-full bg-on-primary text-primary shadow ring-1 ring-primary sm:h-5 sm:w-5"><Check className="h-3 w-3" /></motion.span>}
-            </motion.button>
-          );
-        })}
+    <section id="simulateur" className="mx-auto max-w-3xl scroll-mt-20 px-4 py-6 sm:px-6 sm:py-12">
+      <h2 className="text-center text-lg font-semibold leading-snug sm:text-2xl">{t('Un prix vendeur fixe sur chaque produit', 'A fixed trade price on every product')}</h2>
+      <p className="mx-auto mt-1.5 max-w-xl text-center text-[13px] text-muted sm:text-sm">{t('Même prix quelle que soit la quantité : il suffit d’atteindre le minimum de commande.', 'Same price whatever the quantity: just reach the minimum order.')}</p>
+
+      <div className="mt-4 grid grid-cols-3 gap-2 sm:gap-3">
+        {[
+          { label: t('1re commande', 'First order'), value: String(program.firstOrderMinQty), unit: t('articles min.', 'items min.') },
+          { label: t('Ensuite', 'Then'), value: String(program.reorderMinQty), unit: t('articles min.', 'items min.') },
+          { label: t('Votre prix', 'Your price'), value: program.savingPercent ? `−${program.savingPercent}%` : t('Pro', 'Trade'), unit: program.savingPercent ? t('en moyenne', 'on average') : t('sur chaque produit', 'on every product') },
+        ].map((c, i) => (
+          <motion.div key={c.label} {...appear(i)} className={cx('min-w-0 rounded-2xl border px-1 py-3 text-center [container-type:inline-size] sm:py-4', i === 2 ? 'border-primary bg-primary text-on-primary shadow-lg' : 'border-line bg-canvas')}>
+            <span className="block truncate text-[clamp(0.55rem,11cqw,0.75rem)] font-semibold uppercase tracking-wide opacity-80">{c.label}</span>
+            <span className="mt-1 block whitespace-nowrap font-heading text-[clamp(1rem,26cqw,1.9rem)] font-semibold leading-none">{c.value}</span>
+            <span className="mt-1.5 block text-[clamp(0.55rem,11cqw,0.75rem)] leading-tight opacity-80">{c.unit}</span>
+          </motion.div>
+        ))}
       </div>
 
       <motion.div {...appear(1)} className="card mt-3 p-4 sm:mt-4 sm:p-6">
@@ -188,22 +181,22 @@ function Simulator({ program }: { program: Program }) {
         </p>
         <input id="sim-qty" type="range" min={1} max={max} value={qty} onChange={(e) => setQty(Number(e.target.value))} className="mt-1 w-full accent-[var(--c-primary)]" />
         <AnimatePresence mode="wait">
-          <motion.div key={`${r.active}-${r.percent}`} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} className={cx('mt-2 rounded-2xl p-3 text-center', r.active ? 'bg-ok/10' : 'bg-soft')}>
-            {r.active ? (
+          <motion.div key={String(active)} initial={{ opacity: 0, y: 8 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -8 }} className={cx('mt-2 rounded-2xl p-3 text-center', active ? 'bg-ok/10' : 'bg-soft')}>
+            {active ? (
               <>
-                <p className="text-base font-semibold text-ok">{t(`Remise de ${r.percent} %`, `${r.percent}% off`)}</p>
-                {program.averagePriceCents > 0 && (
+                <p className="flex items-center justify-center gap-1.5 text-base font-semibold text-ok"><Check className="h-4 w-4" />{t('Prix vendeur débloqué', 'Trade price unlocked')}</p>
+                {program.averagePriceCents > 0 && percent > 0 && (
                   <p className="mt-0.5 text-xs text-muted sm:text-sm">
                     {t('Soit environ', 'About')} <strong className="text-ink">{money(publicTotal - discount)}</strong> {t('au lieu de', 'instead of')} <s>{money(publicTotal)}</s> · {t('vous économisez', 'you save')} <strong className="text-ok">{money(discount)}</strong>
                   </p>
                 )}
               </>
             ) : (
-              <p className="text-sm font-medium">{t(`Encore ${minQty - qty} article(s) pour atteindre le minimum revendeur.`, `${minQty - qty} more item(s) to reach the reseller minimum.`)}</p>
+              <p className="text-sm font-medium">{t(`Encore ${minQty - qty} article(s) pour débloquer le prix vendeur.`, `${minQty - qty} more item(s) to unlock the trade price.`)}</p>
             )}
           </motion.div>
         </AnimatePresence>
-        {program.averagePriceCents > 0 && <p className="mt-2 text-center text-[11px] leading-snug text-muted sm:text-xs">{t(`Estimation sur un prix public moyen de ${money(program.averagePriceCents)} par article, hors livraison.`, `Estimate based on an average retail price of ${money(program.averagePriceCents)} per item, shipping not included.`)}</p>}
+        {program.averagePriceCents > 0 && percent > 0 && <p className="mt-2 text-center text-[11px] leading-snug text-muted sm:text-xs">{t(`Estimation sur un prix public moyen de ${money(program.averagePriceCents)} par article, hors livraison. Le prix vendeur exact est indiqué sur chaque produit une fois votre espace ouvert.`, `Estimate based on an average retail price of ${money(program.averagePriceCents)} per item, shipping not included. The exact trade price is shown on each product once your area is open.`)}</p>}
       </motion.div>
     </section>
   );
@@ -267,10 +260,12 @@ function ApplyForm({ program }: { program: Program }) {
     if (user) setForm((f) => ({ ...f, firstName: f.firstName || (user.firstName ?? ''), lastName: f.lastName || (user.lastName ?? ''), email: user.email, phone: f.phone || (user.phone ?? '') }));
   }, [user]);
 
-  const volumes = program.tiers.map((tier, i) => {
-    const next = program.tiers[i + 1];
-    return next ? t(`${tier.minQty} à ${next.minQty - 1} articles par commande`, `${tier.minQty} to ${next.minQty - 1} items per order`) : t(`${tier.minQty} articles ou plus par commande`, `${tier.minQty}+ items per order`);
-  });
+  const f = program.firstOrderMinQty;
+  const volumes = [
+    t(`${f} à ${f * 2 - 1} articles par commande`, `${f} to ${f * 2 - 1} items per order`),
+    t(`${f * 2} à ${f * 5 - 1} articles par commande`, `${f * 2} to ${f * 5 - 1} items per order`),
+    t(`${f * 5} articles ou plus par commande`, `${f * 5}+ items per order`),
+  ];
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();

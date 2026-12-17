@@ -20,6 +20,8 @@ export interface CartLine {
   compareAtCents: number | null;
   quantity: number;
   totalCents: number;
+  /** Prix vendeur unitaire appliqué (revendeur dont le minimum de commande est atteint), sinon null */
+  resellerUnitCents: number | null;
   weightGrams: number;
   available: number;
   /** OUT_OF_STOCK | REDUCED | UNAVAILABLE : à signaler à la cliente avant le paiement */
@@ -114,7 +116,7 @@ export class CartService {
 
   async applyPromo(tenantId: string, cart: Cart, code: string, identity: { email?: string | null; userId?: string | null }) {
     const view = await this.view(tenantId, cart, { ...identity, ignorePromo: true });
-    if (view.reseller?.active && !view.reseller.allowPromoCodes) throw new BadRequestException('Les codes promo ne se cumulent pas avec la remise revendeur');
+    if (view.reseller?.active && !view.reseller.allowPromoCodes) throw new BadRequestException('Les codes promo ne se cumulent pas avec le prix vendeur');
     await this.promotions.evaluate(tenantId, code, { subtotalCents: view.subtotalCents - (view.reseller?.discountCents ?? 0), ...identity }); // lève une erreur lisible
     await this.prisma.cart.update({ where: { id: cart.id }, data: { promoCode: code.trim().toUpperCase() } });
     return this.view(tenantId, { ...cart, promoCode: code.trim().toUpperCase() }, identity);
@@ -162,6 +164,7 @@ export class CartService {
         compareAtCents: v.compareAtCents,
         quantity,
         totalCents: v.priceCents * quantity,
+        resellerUnitCents: null,
         weightGrams: v.weightGrams * quantity,
         available,
         issue,
@@ -172,8 +175,14 @@ export class CartService {
     const subtotalCents = payable.reduce((s, l) => s + l.totalCents, 0);
     const weightGrams = payable.reduce((s, l) => s + l.weightGrams, 0);
 
-    // Tarif revendeur : calculé sur la quantité totale d'articles commandables
-    const reseller = await this.resellers.quote(tenantId, userId, { quantity: payable.reduce((s, l) => s + l.quantity, 0), subtotalCents });
+    // Prix vendeur : unique par produit, appliqué dès que le minimum de commande (en nombre d'articles) est atteint
+    const proPrice = (l: CartLine) => {
+      const p = byId.get(l.variantId)?.resellerPriceCents;
+      return p != null && p < l.unitPriceCents ? p : null;
+    };
+    const resellerSavingsCents = payable.reduce((s, l) => s + l.quantity * (l.unitPriceCents - (proPrice(l) ?? l.unitPriceCents)), 0);
+    const reseller = await this.resellers.quote(tenantId, userId, { quantity: payable.reduce((s, l) => s + l.quantity, 0), subtotalCents, resellerSavingsCents });
+    if (reseller?.active) for (const l of lines) l.resellerUnitCents = proPrice(l);
     const resellerDiscount = reseller?.discountCents ?? 0;
     const promoBlocked = !!reseller?.active && !reseller.allowPromoCodes;
 

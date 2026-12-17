@@ -93,7 +93,7 @@ export function OrderSummary({ cart, action, shippingCents, label }: { cart: Car
         </div>
         {!!cart.reseller?.discountCents && (
           <div className="flex justify-between text-ok">
-            <dt>{t('Remise revendeur', 'Reseller discount')} ({cart.reseller.percent} %)</dt>
+            <dt>{t('Prix vendeur appliqué', 'Trade price applied')}</dt>
             <dd>−{money(cart.reseller.discountCents)}</dd>
           </div>
         )}
@@ -185,7 +185,7 @@ export function CartView() {
                             {L(l.name)}
                           </Link>
                           {(l.variantName || l.volume) && <p className="text-sm text-muted">{[L(l.variantName), l.volume].filter(Boolean).join(' · ')}</p>}
-                          <p className="mt-1 text-sm text-muted">{money(l.unitPriceCents)}</p>
+                          <p className="mt-1 text-sm text-muted">{l.resellerUnitCents != null ? <><s>{money(l.unitPriceCents)}</s> <strong className="text-ok">{money(l.resellerUnitCents)}</strong></> : money(l.unitPriceCents)}</p>
                         </div>
                         <button type="button" onClick={() => change(l.variantId, 0)} className="rounded-full p-2 text-muted transition hover:bg-soft hover:text-bad" aria-label={t('Retirer', 'Remove')}>
                           <Trash2 className="h-4 w-4" />
@@ -194,7 +194,7 @@ export function CartView() {
                       {l.issue && <p className="mt-1 text-xs font-medium text-warn">{l.issue === 'REDUCED' ? t(`Seulement ${l.available} disponible(s)`, `Only ${l.available} available`) : l.issue === 'OUT_OF_STOCK' ? t('Épuisé : à retirer pour commander', 'Out of stock: remove to checkout') : t('Indisponible : à retirer pour commander', 'Unavailable: remove to checkout')}</p>}
                       <div className="mt-auto flex items-center justify-between pt-3">
                         <QuantityStepper value={l.quantity} max={Math.min(l.available, cart.maxPerLine ?? 20)} disabled={busy} onChange={(n) => change(l.variantId, n)} />
-                        <span className="font-semibold">{money(l.totalCents)}</span>
+                        <span className="font-semibold">{money(l.resellerUnitCents != null ? l.resellerUnitCents * l.quantity : l.totalCents)}</span>
                       </div>
                     </div>
                   </motion.li>
