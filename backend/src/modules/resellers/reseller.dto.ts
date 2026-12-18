@@ -50,6 +50,19 @@ export class LocatorDto {
   @IsOptional() @Transform(trim) @IsString() @MaxLength(60) instagram?: string;
 }
 
+class MarginLineDto {
+  @IsString() @MaxLength(40) id!: string;
+  /** Prix vendeur en centimes ; null = pas de prix vendeur (vendu au prix client) */
+  @IsOptional() @IsInt() @Min(1) @Max(10_000_000) resellerPriceCents?: number | null;
+  /** Coût de revient en centimes ; null = non renseigné */
+  @IsOptional() @IsInt() @Min(0) @Max(10_000_000) costCents?: number | null;
+}
+
+/** Enregistrement groupé des prix vendeur et coûts de revient (vue « Prix vendeur et marge ») */
+export class MarginsUpdateDto {
+  @IsArray() @ArrayMinSize(1) @ArrayMaxSize(500) @ValidateNested({ each: true }) @Type(() => MarginLineDto) items!: MarginLineDto[];
+}
+
 class CartLineDto {
   @IsString() @MaxLength(40) variantId!: string;
   @IsInt() @Min(1) @Max(999) quantity!: number;

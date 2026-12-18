@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { motion } from 'framer-motion';
-import { AlertTriangle, CheckCircle2, Plus, RotateCcw, Trash2 } from 'lucide-react';
+import { AlertTriangle, CheckCircle2, Pencil, Plus, RotateCcw, Save, Sparkles, Trash2, X } from 'lucide-react';
 import { api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { cx } from '@/lib/format';
@@ -100,7 +100,7 @@ function Editor({ saved, onReload }: { saved: ResellerRules; onReload: () => voi
 
   return (
     <>
-      <PageHeader back={{ href: '/admin/revendeurs', label: t('Revendeurs', 'Resellers') }} title={t('Règles revendeurs', 'Reseller rules')} description={t('Minimums de commande, livraison et avantages. Les prix vendeur se saisissent sur chaque fiche produit. Tout changement s’applique tout de suite.', 'Order minimums, shipping and benefits. Trade prices are set on each product. Changes apply immediately.')} />
+      <PageHeader back={{ href: '/admin/revendeurs', label: t('Revendeurs', 'Resellers') }} title={t('Règles revendeurs', 'Reseller rules')} description={t('Minimums de commande, livraison et avantages. Les prix vendeur se modifient en bas de cette page ou sur chaque fiche produit. Tout changement s’applique tout de suite.', 'Order minimums, shipping and benefits. Trade prices are edited at the bottom of this page or on each product. Changes apply immediately.')} />
       <LockedForm editing={editing} onEdit={() => setEditing(true)} onCancel={() => { setD(saved); setEditing(false); }} onSave={save} canEdit={can('settings')} extra={editing ? <Button variant="ghost" size="sm" icon={RotateCcw} onClick={reset}>{t('Valeurs de départ', 'Defaults')}</Button> : undefined}>
         <Section title={t('Programme', 'Programme')}>
           <div className="space-y-4">
@@ -157,26 +157,155 @@ function Editor({ saved, onReload }: { saved: ResellerRules; onReload: () => voi
   );
 }
 
-/** Prix vendeur et marge de chaque référence : suit la marge minimale en cours de saisie */
+/** Prix vendeur et marge de chaque référence : modifiables ici (bouton « Modifier »), la marge suit la saisie */
 function Margins({ rules }: { rules: ResellerRules }) {
   const { t, L, money } = useI18n();
+  const toast = useToast();
+  const qc = useQueryClient();
   const { data } = useQuery({ queryKey: ['admin', 'resellers', 'margins'], queryFn: () => api.get<Margin[]>('/admin/resellers/margins'), retry: false });
+  const [editing, setEditing] = useState(false);
+  const [saving, setSaving] = useState(false);
+  /** Brouillon par référence : seules les valeurs saisies pendant la modification */
+  const [draft, setDraft] = useState<Record<string, { price: number | null; cost: number | null }>>({});
+  /** Remplissage en une fois : remise sur le prix client, ou marge visée sur le coût de revient */
+  const [bulk, setBulk] = useState<{ mode: 'discount' | 'margin'; percent: number; onlyEmpty: boolean; rounding: 'none' | '10' | '90' }>({ mode: 'discount', percent: 30, onlyEmpty: true, rounding: '90' });
   if (!data?.length) return null;
-  const priced = data.filter((v) => v.resellerPriceCents != null);
-  const unpriced = data.length - priced.length;
+
+  const priceOf = (v: Margin) => (editing && draft[v.id] ? draft[v.id].price : v.resellerPriceCents);
+  const costOf = (v: Margin) => (editing && draft[v.id] ? draft[v.id].cost : v.costCents);
   const margin = (v: Margin) => {
-    const price = v.resellerPriceCents ?? 0;
-    return v.costCents != null && price > 0 ? Math.round(((price - v.costCents) / price) * 100) : null;
+    const price = priceOf(v) ?? 0;
+    const cost = costOf(v);
+    return cost != null && price > 0 ? Math.round(((price - cost) / price) * 100) : null;
   };
+  const priced = data.filter((v) => priceOf(v) != null);
+  const unpriced = data.length - priced.length;
   const weak = priced.filter((v) => (margin(v) ?? 100) < rules.minMarginPercent);
+  const invalid = (v: Margin) => {
+    const p = priceOf(v);
+    return p != null && p >= v.priceCents;
+  };
+  const anyInvalid = data.some(invalid);
+
+  const start = () => {
+    setDraft(Object.fromEntries(data.map((v) => [v.id, { price: v.resellerPriceCents, cost: v.costCents }])));
+    setEditing(true);
+  };
+  const cancel = () => {
+    setDraft({});
+    setEditing(false);
+  };
+  const patch = (id: string, p: Partial<{ price: number | null; cost: number | null }>) => setDraft((d) => ({ ...d, [id]: { ...d[id], ...p } }));
+
+  /** Arrondi du prix calculé (en centimes) : au centime, à 0,10 € ou terminé en ,90 */
+  const roundPrice = (raw: number) => {
+    if (bulk.rounding === '10') return Math.round(raw / 10) * 10;
+    if (bulk.rounding === '90') return Math.max(0, Math.round((raw - 90) / 100)) * 100 + 90;
+    return Math.round(raw);
+  };
+  const bulkValid = !Number.isNaN(bulk.percent) && bulk.percent >= 1 && bulk.percent <= (bulk.mode === 'margin' ? 90 : 95);
+  const applyBulk = () => {
+    if (!bulkValid) return;
+    let applied = 0;
+    let skipped = 0;
+    const next = { ...draft };
+    for (const v of data) {
+      const cur = next[v.id] ?? { price: v.resellerPriceCents, cost: v.costCents };
+      if (bulk.onlyEmpty && cur.price != null) continue;
+      let raw: number | null = null;
+      if (bulk.mode === 'discount') raw = v.priceCents * (1 - bulk.percent / 100);
+      else if (cur.cost != null && cur.cost > 0) raw = cur.cost / (1 - bulk.percent / 100);
+      const price = raw == null ? null : roundPrice(raw);
+      if (price == null || price < 1 || price >= v.priceCents) {
+        skipped++;
+        continue;
+      }
+      next[v.id] = { ...cur, price };
+      applied++;
+    }
+    if (!applied) {
+      toast.error(bulk.mode === 'margin' && skipped ? t('Aucun prix calculé : renseignez d’abord le coût de revient des références', 'No price calculated: set the cost price of the items first') : t('Aucun prix calculé : toutes les références ont déjà un prix vendeur', 'No price calculated: every item already has a trade price'));
+      return;
+    }
+    setDraft(next);
+    toast.success(t(`${applied} prix vendeur calculé(s)${skipped ? ` · ${skipped} ignoré(s)` : ''} : vérifiez puis enregistrez`, `${applied} trade price(s) calculated${skipped ? ` · ${skipped} skipped` : ''}: check, then save`));
+  };
+
+  const save = async () => {
+    const items = data
+      .filter((v) => draft[v.id] && (draft[v.id].price !== v.resellerPriceCents || draft[v.id].cost !== v.costCents))
+      .map((v) => ({ id: v.id, resellerPriceCents: draft[v.id].price, costCents: draft[v.id].cost }));
+    if (!items.length) return cancel();
+    setSaving(true);
+    try {
+      await api.patch('/admin/resellers/margins', { items });
+      await Promise.all([
+        qc.invalidateQueries({ queryKey: ['admin', 'resellers', 'margins'] }),
+        qc.invalidateQueries({ queryKey: ['admin', 'products'] }),
+        qc.invalidateQueries({ queryKey: ['reseller'] }),
+        qc.invalidateQueries({ queryKey: ['site-config'] }),
+      ]);
+      setDraft({});
+      setEditing(false);
+      toast.success(t(`${items.length} référence(s) mise(s) à jour`, `${items.length} item(s) updated`));
+    } catch (e) {
+      toast.error(errorMessage(e));
+    } finally {
+      setSaving(false);
+    }
+  };
 
   return (
-    <Section className="mt-6" title={t('Prix vendeur et marge', 'Trade prices and margin')} description={t('Vue d’ensemble : le prix vendeur se modifie sur la fiche de chaque produit (hors frais).', 'Overview: each trade price is edited on the product page (before fees).')}>
-      <motion.p key={`${weak.length}-${unpriced}`} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className={cx('mb-4 flex items-start gap-2 rounded-2xl p-3 text-sm', weak.length ? 'bg-bad/10' : priced.length ? 'bg-ok/10' : 'bg-soft')}>
+    <Section
+      className="mt-6"
+      title={t('Prix vendeur et marge', 'Trade prices and margin')}
+      description={t('Vue d’ensemble : cliquez sur « Modifier » pour changer le prix vendeur et le coût de revient de chaque référence (hors frais).', 'Overview: click “Edit” to change the trade price and cost price of each item (before fees).')}
+      actions={
+        editing ? (
+          <div className="flex flex-wrap items-center gap-2">
+            <Button variant="ghost" size="sm" icon={X} onClick={cancel} disabled={saving}>{t('Annuler', 'Cancel')}</Button>
+            <Button size="sm" icon={Save} loading={saving} disabled={anyInvalid} onClick={save}>{t('Enregistrer', 'Save')}</Button>
+          </div>
+        ) : (
+          <Button size="sm" icon={Pencil} onClick={start}>{t('Modifier', 'Edit')}</Button>
+        )
+      }
+    >
+      {editing && (
+        <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className="mb-4 space-y-3 rounded-2xl border border-primary/30 bg-primary/5 p-4">
+          <p className="flex items-center gap-2 text-sm font-semibold"><Sparkles className="h-4 w-4 text-primary" />{t('Remplir tous les prix vendeur d’un coup', 'Fill in every trade price at once')}</p>
+          <SegmentedControl
+            value={bulk.mode}
+            onChange={(mode) => setBulk((b) => ({ ...b, mode, percent: mode === 'margin' ? 50 : 30 }))}
+            options={[
+              { value: 'discount', label: t('Remise sur le prix client', 'Discount on customer price') },
+              { value: 'margin', label: t('Marge visée', 'Target margin') },
+            ]}
+          />
+          <div className="grid gap-3 sm:grid-cols-3">
+            <Field label={bulk.mode === 'margin' ? t('Marge visée', 'Target margin') : t('Remise', 'Discount')} hint={bulk.mode === 'margin' ? t('Calculée sur le coût de revient', 'Based on the cost price') : t('Exemple : 30 % → 17,90 € devient environ 12,53 €', 'Example: 30% → €17.90 becomes about €12.53')}>
+              <IntInput value={bulk.percent} onChange={(percent) => setBulk((b) => ({ ...b, percent }))} suffix="%" />
+            </Field>
+            <Field label={t('Arrondi', 'Rounding')}>
+              <Select value={bulk.rounding} onChange={(e) => setBulk((b) => ({ ...b, rounding: e.target.value as 'none' | '10' | '90' }))}>
+                <option value="90">{t('Terminé en ,90 €', 'Ending in .90')}</option>
+                <option value="10">{t('À 0,10 € près', 'Nearest 0.10')}</option>
+                <option value="none">{t('Au centime', 'To the cent')}</option>
+              </Select>
+            </Field>
+            <div className="flex items-end">
+              <Button className="w-full" variant="outline" icon={Sparkles} disabled={!bulkValid} onClick={applyBulk}>{t('Calculer', 'Calculate')}</Button>
+            </div>
+          </div>
+          <Switch checked={bulk.onlyEmpty} onChange={(onlyEmpty) => setBulk((b) => ({ ...b, onlyEmpty }))} label={t('Seulement les références sans prix vendeur', 'Only items without a trade price')} description={t('Désactivé : les prix vendeur déjà saisis sont remplacés. Rien n’est enregistré avant « Enregistrer ».', 'Off: existing trade prices are replaced. Nothing is saved until you press “Save”.')} />
+          {bulk.mode === 'margin' && <p className="text-xs text-muted">{t('Les références sans coût de revient sont ignorées : saisissez-le sur chaque carte.', 'Items without a cost price are skipped: enter it on each card.')}</p>}
+        </motion.div>
+      )}
+      <motion.p key={`${weak.length}-${unpriced}-${editing}`} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} className={cx('mb-4 flex items-start gap-2 rounded-2xl p-3 text-sm', weak.length ? 'bg-bad/10' : priced.length ? 'bg-ok/10' : 'bg-soft')}>
         {weak.length ? <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-bad" /> : <CheckCircle2 className="mt-0.5 h-4 w-4 shrink-0 text-ok" />}
         <span>
           {!priced.length
-            ? t('Aucun prix vendeur renseigné : ouvrez un produit et remplissez « Prix vendeur » à côté du prix client.', 'No trade price set yet: open a product and fill in “Trade price” next to the customer price.')
+            ? t('Aucun prix vendeur renseigné : cliquez sur « Modifier » et remplissez le champ « Vendeur » de chaque référence (ou ouvrez la fiche du produit).', 'No trade price set yet: click “Edit” and fill in the “Trade” field of each item (or open the product page).')
             : weak.length
               ? t(`${weak.length} référence(s) sous ${rules.minMarginPercent} % de marge au prix vendeur.`, `${weak.length} item(s) below a ${rules.minMarginPercent}% margin at the trade price.`)
               : t(`Toutes les références avec coût de revient restent au-dessus de ${rules.minMarginPercent} % de marge.`, `All items with a cost price stay above a ${rules.minMarginPercent}% margin.`)}
@@ -186,24 +315,36 @@ function Margins({ rules }: { rules: ResellerRules }) {
       <ul className="grid gap-3 md:grid-cols-2">
         {data.map((v) => {
           const m = margin(v);
+          const price = priceOf(v);
+          const bad = editing && invalid(v);
           return (
-            <li key={v.id} className="min-w-0 rounded-2xl border border-line p-3">
+            <li key={v.id} className={cx('min-w-0 rounded-2xl border p-3 transition-colors', editing ? 'border-primary/40' : 'border-line')}>
               <Link href={`/admin/produits/${v.productId}`} className="block truncate text-sm font-semibold hover:text-primary">{[...new Set([L(v.productName), L(v.variantName), v.volume].filter(Boolean))].join(' · ')}</Link>
               <div className="mt-2 grid grid-cols-3 gap-1.5 text-center">
                 <span className="min-w-0 rounded-xl bg-soft px-1 py-1.5 [container-type:inline-size]">
                   <span className="block text-[clamp(0.55rem,14cqw,0.7rem)] text-muted">{t('Client', 'Customer')}</span>
                   <span className="block whitespace-nowrap text-[clamp(0.65rem,17cqw,0.875rem)] font-semibold">{money(v.priceCents)}</span>
                 </span>
-                <span className={cx('min-w-0 rounded-xl px-1 py-1.5 [container-type:inline-size]', v.resellerPriceCents != null ? 'bg-primary/10' : 'bg-soft')}>
+                <span className={cx('min-w-0 rounded-xl px-1 py-1.5 [container-type:inline-size]', price != null ? 'bg-primary/10' : 'bg-soft')}>
                   <span className="block text-[clamp(0.55rem,14cqw,0.7rem)] text-muted">{t('Vendeur', 'Trade')}</span>
-                  <span className={cx('block whitespace-nowrap text-[clamp(0.65rem,17cqw,0.875rem)] font-semibold', v.resellerPriceCents != null && 'text-primary')}>{v.resellerPriceCents != null ? money(v.resellerPriceCents) : '—'}</span>
+                  <span className={cx('block whitespace-nowrap text-[clamp(0.65rem,17cqw,0.875rem)] font-semibold', price != null && 'text-primary')}>{price != null ? money(price) : '—'}</span>
                 </span>
                 <span className={cx('min-w-0 rounded-xl px-1 py-1.5 [container-type:inline-size]', m == null ? 'bg-soft' : m < rules.minMarginPercent ? 'bg-bad/12' : 'bg-ok/12')}>
                   <span className="block text-[clamp(0.55rem,14cqw,0.7rem)] text-muted">{t('Marge', 'Margin')}</span>
                   <span className={cx('block whitespace-nowrap text-[clamp(0.65rem,17cqw,0.875rem)] font-semibold', m == null ? 'text-muted' : m < rules.minMarginPercent ? 'text-bad' : 'text-ok')}>{m == null ? '—' : `${m} %`}</span>
                 </span>
               </div>
-              {v.costCents == null && <p className="mt-1.5 text-[11px] text-muted">{t('Coût de revient non renseigné', 'Cost price not set')}</p>}
+              {editing && draft[v.id] && (
+                <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} className="mt-3 grid gap-2 sm:grid-cols-2">
+                  <Field label={t('Prix vendeur', 'Trade price')} error={bad ? t('Doit être inférieur au prix client', 'Must be lower than the customer price') : undefined}>
+                    <MoneyInput cents={draft[v.id].price} onChange={(c) => patch(v.id, { price: c })} placeholder={t('ex. 11,00', 'e.g. 11.00')} />
+                  </Field>
+                  <Field label={t('Coût de revient', 'Cost price')}>
+                    <MoneyInput cents={draft[v.id].cost} onChange={(c) => patch(v.id, { cost: c })} placeholder={t('ex. 5,00', 'e.g. 5.00')} />
+                  </Field>
+                </motion.div>
+              )}
+              {!editing && v.costCents == null && <p className="mt-1.5 text-[11px] text-muted">{t('Coût de revient non renseigné', 'Cost price not set')}</p>}
             </li>
           );
         })}

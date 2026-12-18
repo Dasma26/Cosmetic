@@ -11,7 +11,7 @@ import { presentMedia, StoredVariant } from '../media/media.presenter';
 import { StorageService } from '../media/storage.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { TenantsService } from '../tenants/tenants.service';
-import type { AdminCreateDto, AdminUpdateDto, ApplyDto, BulkCartDto, CompanyDto, LocatorDto, ResellerQuery } from './reseller.dto';
+import type { AdminCreateDto, AdminUpdateDto, ApplyDto, BulkCartDto, CompanyDto, LocatorDto, MarginsUpdateDto, ResellerQuery } from './reseller.dto';
 import { ResellerPricingService } from './reseller-pricing';
 import { RESELLER_TERMS_SLUG } from './reseller-terms';
 import { ResellerSettings } from './reseller.rules';
@@ -484,6 +484,29 @@ export class ResellersService {
       include: { product: { select: { id: true, name: true } } },
     });
     return variants.map((v) => ({ id: v.id, productId: v.product.id, productName: v.product.name, variantName: v.name, volume: v.volume, sku: v.sku, priceCents: v.priceCents, resellerPriceCents: v.resellerPriceCents, costCents: v.costCents }));
+  }
+
+  /** Enregistre les prix vendeur et coûts de revient modifiés depuis la vue d'ensemble (tout ou rien) */
+  async updateMargins(tenantId: string, dto: MarginsUpdateDto) {
+    const ids = [...new Set(dto.items.map((i) => i.id))];
+    const variants = await this.prisma.productVariant.findMany({ where: { tenantId, id: { in: ids } } });
+    const byId = new Map(variants.map((v) => [v.id, v]));
+    const changes: { id: string; data: Prisma.ProductVariantUpdateInput }[] = [];
+    for (const item of dto.items) {
+      const v = byId.get(item.id);
+      if (!v) throw new NotFoundException('Référence introuvable : rechargez la page');
+      const data: Prisma.ProductVariantUpdateInput = {};
+      if (item.resellerPriceCents !== undefined && item.resellerPriceCents !== v.resellerPriceCents) {
+        if (item.resellerPriceCents != null && item.resellerPriceCents >= v.priceCents) {
+          throw new BadRequestException(`Prix vendeur de « ${v.volume || v.sku} » : il doit être inférieur au prix client (${(v.priceCents / 100).toFixed(2).replace('.', ',')} €)`);
+        }
+        data.resellerPriceCents = item.resellerPriceCents;
+      }
+      if (item.costCents !== undefined && item.costCents !== v.costCents) data.costCents = item.costCents;
+      if (Object.keys(data).length) changes.push({ id: v.id, data });
+    }
+    if (changes.length) await this.prisma.$transaction(changes.map((c) => this.prisma.productVariant.update({ where: { id: c.id }, data: c.data })));
+    return { updated: changes.length };
   }
 
   async list(tenantId: string, q: ResellerQuery) {

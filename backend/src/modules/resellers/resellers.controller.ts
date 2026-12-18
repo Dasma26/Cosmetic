@@ -5,7 +5,7 @@ import type { Tenant } from '@prisma/client';
 import type { Response } from 'express';
 import { CurrentTenant, CurrentUser, Locale, Public, RequirePermission, Roles, TenantId } from '../../common/decorators';
 import type { AuthUser } from '../../common/types';
-import { AdminCreateDto, AdminUpdateDto, ApplyDto, BulkCartDto, CompanyDto, DecisionDto, LocatorDto, ResellerQuery } from './reseller.dto';
+import { AdminCreateDto, AdminUpdateDto, ApplyDto, BulkCartDto, CompanyDto, DecisionDto, LocatorDto, MarginsUpdateDto, ResellerQuery } from './reseller.dto';
 import { ResellersService } from './resellers.service';
 
 function download(res: Response, file: { body: Buffer; type: string; filename: string }) {
@@ -131,6 +131,13 @@ export class ResellerAdminController {
   @Get('margins')
   margins(@TenantId() tenantId: string) {
     return this.resellers.margins(tenantId);
+  }
+
+  /** Modification groupée des prix vendeur et coûts de revient (déclarée avant « :id ») */
+  @Roles('ADMIN')
+  @Patch('margins')
+  updateMargins(@TenantId() tenantId: string, @Body() dto: MarginsUpdateDto) {
+    return this.resellers.updateMargins(tenantId, dto);
   }
 
   @Get()
