@@ -91,10 +91,16 @@ export function CartDrawer() {
               <span className="text-muted">{t('Sous-total', 'Subtotal')}</span>
               <span className="font-semibold">{money(cart!.subtotalCents)}</span>
             </div>
-            {!!cart!.reseller?.discountCents && (
+            {!!cart!.reseller && cart!.reseller.discountCents - (cart!.reseller.tierDiscountCents ?? 0) > 0 && (
               <div className="flex items-center justify-between text-sm text-ok">
                 <span>{t('Prix vendeur appliqué', 'Trade price applied')}</span>
-                <span className="font-semibold">−{money(cart!.reseller.discountCents)}</span>
+                <span className="font-semibold">−{money(cart!.reseller.discountCents - (cart!.reseller.tierDiscountCents ?? 0))}</span>
+              </div>
+            )}
+            {!!cart!.reseller?.tierDiscountCents && (
+              <div className="flex items-center justify-between text-sm text-ok">
+                <span>{cart!.reseller.tierName ? L(cart!.reseller.tierName) : t('Palier', 'Tier')} (+{cart!.reseller.tierPercent} %)</span>
+                <span className="font-semibold">−{money(cart!.reseller.tierDiscountCents)}</span>
               </div>
             )}
             <p className="text-xs text-muted">{t('Frais de livraison calculés à l’étape suivante.', 'Shipping is calculated at the next step.')}</p>

@@ -31,6 +31,7 @@ const STRINGS = {
     thanks: 'Merci pour votre confiance.',
     siret: 'SIRET',
     resellerDiscount: 'Prix vendeur (remise)',
+    tier: 'palier',
     vatNo: 'TVA intracom.',
     pickingSlip: 'BON DE PRÉPARATION',
     sku: 'Référence',
@@ -59,6 +60,7 @@ const STRINGS = {
     thanks: 'Thank you for your trust.',
     siret: 'Company ID',
     resellerDiscount: 'Trade price (discount)',
+    tier: 'tier',
     vatNo: 'VAT no.',
     pickingSlip: 'PICKING SLIP',
     sku: 'SKU',
@@ -170,7 +172,7 @@ export class InvoicesService {
     doc.font('Helvetica').fontSize(9.5).fillColor('#6F5B5C').text(sellerLines.slice(1).join('\n'), 50, 154);
 
     const b = order.billingAddress as Record<string, string>;
-    const pro = order.resellerInfo as { siret?: string | null; percent?: number } | null;
+    const pro = order.resellerInfo as { siret?: string | null; percent?: number; tierName?: Record<string, string> | null; tierPercent?: number; tierDiscountCents?: number } | null;
     doc.font('Helvetica-Bold').fontSize(9).fillColor(primary).text(L.billedTo.toUpperCase(), 330, 140);
     doc.font('Helvetica').fontSize(10).fillColor('#2B1E1F').text(
       [`${b.civility ?? ''} ${b.firstName} ${b.lastName}`.trim(), b.company, pro?.siret ? `${L.siret} ${pro.siret}` : null, b.line1, b.line2, `${b.postalCode} ${b.city}`, b.country, order.email].filter(Boolean).join('\n'),
@@ -215,7 +217,8 @@ export class InvoicesService {
     };
     row(L.subtotal, money(order.subtotalCents));
     if (order.discountCents) {
-      const label = pro ? L.resellerDiscount : L.discount;
+      const tier = pro?.tierName && pro.tierPercent ? ` + ${L.tier} ${t(pro.tierName, order.locale)} (${pro.tierPercent} %)` : '';
+      const label = pro ? `${L.resellerDiscount}${tier}` : L.discount;
       row(`${label}${order.promoCode ? ` + ${order.promoCode}` : ''}`, money(-order.discountCents));
     }
     row(L.shipping, money(order.shippingCents));

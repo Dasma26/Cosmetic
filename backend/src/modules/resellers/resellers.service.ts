@@ -14,7 +14,7 @@ import { TenantsService } from '../tenants/tenants.service';
 import type { AdminCreateDto, AdminUpdateDto, ApplyDto, BulkCartDto, CompanyDto, LocatorDto, MarginsUpdateDto, ResellerQuery } from './reseller.dto';
 import { ResellerPricingService } from './reseller-pricing';
 import { RESELLER_TERMS_SLUG } from './reseller-terms';
-import { ResellerSettings } from './reseller.rules';
+import { ResellerSettings, sortedTiers } from './reseller.rules';
 
 const PAID = ['PAID', 'PARTIALLY_REFUNDED'] as const;
 
@@ -90,6 +90,7 @@ export class ResellersService {
       enabled: true as const,
       firstOrderMinQty: s.firstOrderMinQty,
       reorderMinQty: s.reorderMinQty,
+      tiers: sortedTiers(s.tiers),
       allowPromoCodes: s.allowPromoCodes,
       shippingMode: s.shippingMode,
       freeShippingFromCents: s.freeShippingFromCents,
@@ -232,6 +233,7 @@ export class ResellersService {
         firstOrder: paidOrders === 0,
         firstOrderMinQty: s.firstOrderMinQty,
         reorderMinQty: s.reorderMinQty,
+        tiers: sortedTiers(s.tiers),
         allowPromoCodes: s.allowPromoCodes,
         shippingMode: s.shippingMode,
         freeShippingFromCents: s.freeShippingFromCents,

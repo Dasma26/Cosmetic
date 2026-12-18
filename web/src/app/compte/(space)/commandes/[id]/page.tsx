@@ -114,7 +114,7 @@ export default function OrderDetailPage({ params }: { params: Promise<{ id: stri
             </ul>
             <dl className="mt-5 space-y-2 border-t border-line pt-4 text-sm">
               <Row label={t('Sous-total', 'Subtotal')} value={money(order.subtotalCents, order.currency)} />
-              {order.discountCents > 0 && <Row label={`${order.reseller ? t('Prix vendeur (remise)', 'Trade price (discount)') : t('Réduction', 'Discount')}${order.promoCode ? ` (${order.promoCode})` : ''}`} value={`− ${money(order.discountCents, order.currency)}`} tone="ok" />}
+              {order.discountCents > 0 && <Row label={`${order.reseller ? `${t('Prix vendeur (remise)', 'Trade price (discount)')}${order.reseller.tierName && order.reseller.tierPercent ? ` + ${L(order.reseller.tierName)} (+${order.reseller.tierPercent} %)` : ''}` : t('Réduction', 'Discount')}${order.promoCode ? ` (${order.promoCode})` : ''}`} value={`− ${money(order.discountCents, order.currency)}`} tone="ok" />}
               <Row label={`${t('Livraison', 'Shipping')}${order.shippingMethodName ? ` · ${L(order.shippingMethodName as never)}` : ''}`} value={order.shippingCents ? money(order.shippingCents, order.currency) : t('Offerte', 'Free')} />
               {order.taxCents > 0 && <Row label={t('dont TVA', 'incl. VAT')} value={money(order.taxCents, order.currency)} muted />}
               <div className="flex justify-between border-t border-line pt-3 text-base font-semibold">

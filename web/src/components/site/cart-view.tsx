@@ -81,7 +81,7 @@ export function PromoBox({ cart }: { cart: CartView }) {
 }
 
 export function OrderSummary({ cart, action, shippingCents, label }: { cart: CartView; action?: React.ReactNode; shippingCents?: number | null; label?: string }) {
-  const { t, money } = useI18n();
+  const { t, L, money } = useI18n();
   const total = cart.subtotalAfterDiscountCents + (shippingCents ?? 0);
   return (
     <div className="card space-y-4 p-5 sm:p-6">
@@ -91,10 +91,16 @@ export function OrderSummary({ cart, action, shippingCents, label }: { cart: Car
           <dt className="text-muted">{t('Sous-total', 'Subtotal')}</dt>
           <dd>{money(cart.subtotalCents)}</dd>
         </div>
-        {!!cart.reseller?.discountCents && (
+        {!!cart.reseller && cart.reseller.discountCents - (cart.reseller.tierDiscountCents ?? 0) > 0 && (
           <div className="flex justify-between text-ok">
             <dt>{t('Prix vendeur appliqué', 'Trade price applied')}</dt>
-            <dd>−{money(cart.reseller.discountCents)}</dd>
+            <dd>−{money(cart.reseller.discountCents - (cart.reseller.tierDiscountCents ?? 0))}</dd>
+          </div>
+        )}
+        {!!cart.reseller?.tierDiscountCents && (
+          <div className="flex justify-between text-ok">
+            <dt>{cart.reseller.tierName ? L(cart.reseller.tierName) : t('Palier', 'Tier')} (+{cart.reseller.tierPercent} %)</dt>
+            <dd>−{money(cart.reseller.tierDiscountCents)}</dd>
           </div>
         )}
         {cart.discountCents - (cart.reseller?.discountCents ?? 0) > 0 && (

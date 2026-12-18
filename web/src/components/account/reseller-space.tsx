@@ -11,7 +11,7 @@ import { useCart } from '@/lib/cart';
 import { cx } from '@/lib/format';
 import { useDebounce } from '@/lib/hooks';
 import { useI18n } from '@/lib/i18n';
-import { CHANNELS, COUNTRIES, type ResellerMe, type ResellerProfile } from '@/lib/reseller';
+import { CHANNELS, COUNTRIES, tierFor, type ResellerMe, type ResellerProfile } from '@/lib/reseller';
 import type { Localized, MediaImage } from '@/lib/types';
 import { Picture } from '@/components/site/picture';
 import { Button } from '@/components/ui/button';
@@ -173,7 +173,13 @@ function OrderPad({ rules }: { rules: NonNullable<ResellerMe['rules']> }) {
   const active = totalQty >= rules.minQty;
   const proPrice = (v: { priceCents: number; resellerPriceCents: number | null }) => (v.resellerPriceCents != null && v.resellerPriceCents < v.priceCents ? v.resellerPriceCents : null);
   const discount = active ? all.reduce((s, v) => s + (selected[v.id] ?? 0) * (v.priceCents - (proPrice(v) ?? v.priceCents)), 0) : 0;
-  const progress = Math.min(100, Math.round((totalQty / Math.max(rules.minQty, 1)) * 100));
+  // Palier : remise supplémentaire sur le total déjà réduit par les prix vendeur
+  const { reached, next } = tierFor(rules.tiers, totalQty);
+  const tier = active ? reached : null;
+  const tierDiscount = tier ? Math.round(((publicTotal - discount) * tier.percent) / 100) : 0;
+  const totalDiscount = discount + tierDiscount;
+  const nextTier = active ? next : null;
+  const progress = Math.min(100, Math.round((totalQty / Math.max(!active ? rules.minQty : (nextTier?.minQty ?? totalQty), 1)) * 100));
   const set = (id: string, n: number, max: number) => setQuantities((prev) => ({ ...(prev ?? {}), [id]: Math.max(0, Math.min(n, max, rules.maxPerLine)) }));
 
   const submit = async () => {
@@ -249,16 +255,22 @@ function OrderPad({ rules }: { rules: NonNullable<ResellerMe['rules']> }) {
           </div>
           <p className="mt-2 text-xs text-muted">
             {active ? (
-              <strong className="text-ok">{t('Prix vendeur appliqué sur votre commande', 'Trade prices applied to your order')}</strong>
+              <>
+                <strong className="text-ok">
+                  {t('Prix vendeur appliqué sur votre commande', 'Trade prices applied to your order')}
+                  {tier && ` · ${L(tier.name)} +${tier.percent} %`}
+                </strong>
+                {nextTier && <> {t(`— encore ${nextTier.minQty - totalQty} pour ${L(nextTier.name)} (+${nextTier.percent} %)`, `— ${nextTier.minQty - totalQty} more for ${L(nextTier.name)} (+${nextTier.percent}%)`)}</>}
+              </>
             ) : (
               t(`Encore ${rules.minQty - totalQty} article(s) pour débloquer vos prix vendeur (minimum ${rules.minQty})`, `${rules.minQty - totalQty} more item(s) to unlock your trade prices (minimum ${rules.minQty})`)
             )}
           </p>
           <div className="mt-2 flex items-center justify-between gap-3">
             <div className="min-w-0">
-              <p className="text-xs text-muted">{totalQty} {t('article(s)', 'item(s)')}{discount > 0 && <> · <s>{money(publicTotal)}</s></>}</p>
+              <p className="text-xs text-muted">{totalQty} {t('article(s)', 'item(s)')}{totalDiscount > 0 && <> · <s>{money(publicTotal)}</s></>}</p>
               <AnimatePresence mode="popLayout">
-                <motion.p key={publicTotal - discount} initial={{ y: 8, opacity: 0 }} animate={{ y: 0, opacity: 1 }} className="text-xl font-semibold text-primary">{money(publicTotal - discount)}</motion.p>
+                <motion.p key={publicTotal - totalDiscount} initial={{ y: 8, opacity: 0 }} animate={{ y: 0, opacity: 1 }} className="text-xl font-semibold text-primary">{money(publicTotal - totalDiscount)}</motion.p>
               </AnimatePresence>
             </div>
             <Button icon={ShoppingCart} loading={saving} disabled={!totalQty} onClick={submit}>{cart?.lines.length ? t('Mettre à jour', 'Update') : t('Mettre au panier', 'Add to cart')}</Button>

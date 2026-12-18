@@ -9,7 +9,7 @@ import { api, errorMessage } from '@/lib/api';
 import { useAuth } from '@/lib/auth';
 import { cx } from '@/lib/format';
 import { useI18n } from '@/lib/i18n';
-import type { ResellerAdvantage, ResellerRules, ResellerShippingMode } from '@/lib/reseller';
+import { sortTiers, type ResellerAdvantage, type ResellerRules, type ResellerShippingMode, type ResellerTier } from '@/lib/reseller';
 import type { Localized } from '@/lib/types';
 import { useSettings } from '@/components/admin/settings-sections';
 import { Button } from '@/components/ui/button';
@@ -61,6 +61,8 @@ function Editor({ saved, onReload }: { saved: ResellerRules; onReload: () => voi
   const [d, setD] = useState<ResellerRules>(saved);
   const [editing, setEditing] = useState(false);
   const set = <K extends keyof ResellerRules>(k: K, v: ResellerRules[K]) => setD((p) => ({ ...p, [k]: v }));
+  const setTier = (i: number, patch: Partial<ResellerTier>) => setD((p) => ({ ...p, tiers: p.tiers.map((tr, n) => (n === i ? { ...tr, ...patch } : tr)) }));
+  const addTier = () => setD((p) => ({ ...p, tiers: [...p.tiers, { id: `t${Date.now().toString(36)}${p.tiers.length}`, name: { fr: '', en: '' }, minQty: NaN, percent: NaN }] }));
   const setAdvantage = (i: number, patch: Partial<ResellerAdvantage>) => setD((p) => ({ ...p, advantages: p.advantages.map((a, n) => (n === i ? { ...a, ...patch } : a)) }));
   const done = () => {
     qc.invalidateQueries({ queryKey: ['admin', 'settings'] });
@@ -69,7 +71,11 @@ function Editor({ saved, onReload }: { saved: ResellerRules; onReload: () => voi
   };
 
   const save = async () => {
-    await api.patch('/admin/settings/reseller', d);
+    const tiers = d.tiers.map((tr) => ({ ...tr, name: { fr: (tr.name.fr ?? '').trim(), en: (tr.name.en ?? '').trim() || (tr.name.fr ?? '').trim() } }));
+    if (tiers.some((tr) => !tr.name.fr)) throw new Error(t('Chaque palier doit avoir un nom', 'Every tier needs a name'));
+    if (tiers.some((tr) => Number.isNaN(tr.minQty) || tr.minQty < 1)) throw new Error(t('Chaque palier doit avoir une quantité (au moins 1 article)', 'Every tier needs a quantity (at least 1 item)'));
+    if (tiers.some((tr) => Number.isNaN(tr.percent) || tr.percent < 1 || tr.percent > 90)) throw new Error(t('Chaque palier doit avoir une remise entre 1 et 90 %', 'Every tier needs a discount between 1 and 90%'));
+    await api.patch('/admin/settings/reseller', { ...d, tiers: sortTiers(tiers) });
     done();
     setEditing(false);
     toast.success(t('Règles enregistrées : elles s’appliquent immédiatement', 'Rules saved: they apply immediately'));
@@ -116,6 +122,40 @@ function Editor({ saved, onReload }: { saved: ResellerRules; onReload: () => voi
             <Field label={t('Commandes suivantes', 'Next orders')}><IntInput value={d.reorderMinQty} onChange={(v) => set('reorderMinQty', v)} /></Field>
             <Field label={t('Maximum par article', 'Maximum per item')} hint={t('20 pour le grand public', '20 for the public')}><IntInput value={d.maxPerLine} onChange={(v) => set('maxPerLine', v)} /></Field>
           </div>
+        </Section>
+
+        <Section
+          title={t('Paliers de remise', 'Discount tiers')}
+          description={t('Remise supplémentaire (en %) appliquée au total au prix vendeur, selon le nombre d’articles de la commande. Nom, quantité et taux sont à vous : aucun palier n’existe tant que vous n’en ajoutez pas.', 'Extra discount (in %) applied to the order total at trade prices, based on the number of items. Name, quantity and rate are yours to set: there are no tiers until you add one.')}
+          actions={editing && d.tiers.length < 6 ? <Button size="sm" variant="outline" icon={Plus} onClick={addTier}>{t('Ajouter un palier', 'Add a tier')}</Button> : undefined}
+        >
+          {d.tiers.length === 0 ? (
+            <p className="rounded-2xl bg-soft p-4 text-sm text-muted">{t('Aucun palier : seul le prix vendeur s’applique, quelle que soit la quantité. Cliquez sur « Modifier » puis « Ajouter un palier » pour récompenser les grosses commandes.', 'No tiers: only the trade price applies, whatever the quantity. Click “Edit” then “Add a tier” to reward larger orders.')}</p>
+          ) : (
+            <ul className="space-y-3">
+              {d.tiers.map((tr, i) => {
+                const lower = d.tiers.filter((o, n) => n !== i && o.minQty < tr.minQty);
+                const weakRise = !Number.isNaN(tr.percent) && lower.some((o) => o.percent >= tr.percent);
+                const sameQty = d.tiers.some((o, n) => n !== i && o.minQty === tr.minQty && !Number.isNaN(tr.minQty));
+                return (
+                  <li key={tr.id} className="space-y-3 rounded-2xl border border-line p-3">
+                    <div className="flex items-start gap-2">
+                      <div className="min-w-0 flex-1">
+                        <span className="label">{t('Nom du palier', 'Tier name')}</span>
+                        {localized(tr.name, (name) => setTier(i, { name }))}
+                      </div>
+                      <Button variant="ghost" size="icon" icon={Trash2} onClick={() => set('tiers', d.tiers.filter((_, n) => n !== i))} aria-label={t('Supprimer le palier', 'Delete tier')} />
+                    </div>
+                    <div className="grid gap-3 sm:grid-cols-2">
+                      <Field label={t('À partir de (articles)', 'From (items)')} error={sameQty ? t('Deux paliers à la même quantité', 'Two tiers at the same quantity') : undefined}><IntInput value={tr.minQty} onChange={(v) => setTier(i, { minQty: v })} /></Field>
+                      <Field label={t('Remise supplémentaire', 'Extra discount')} error={weakRise ? t('Doit dépasser celle du palier précédent', 'Must exceed the previous tier’s discount') : undefined}><IntInput value={tr.percent} onChange={(v) => setTier(i, { percent: v })} suffix="%" /></Field>
+                    </div>
+                  </li>
+                );
+              })}
+            </ul>
+          )}
+          {d.tiers.length > 0 && <p className="mt-3 text-xs text-muted">{t('Exemple : avec un taux de 5 %, une commande à 1 000 € au prix vendeur passe à 950 €. Le palier ne s’applique qu’une fois le minimum de commande atteint.', 'Example: at a 5% rate, an order of €1,000 at trade prices becomes €950. A tier only applies once the minimum order is reached.')}</p>}
         </Section>
 
         <Section title={t('Livraison, codes promo et marge', 'Shipping, promo codes and margin')}>
@@ -186,6 +226,17 @@ function Margins({ rules }: { rules: ResellerRules }) {
     return p != null && p >= v.priceCents;
   };
   const anyInvalid = data.some(invalid);
+  // Au palier le plus élevé, la remise s'ajoute au prix vendeur : on prévient si la marge passe sous le minimum
+  const topTier = sortTiers(rules.tiers).slice(-1)[0];
+  const weakAtTop = topTier
+    ? priced.filter((v) => {
+        const cost = costOf(v);
+        const price = priceOf(v);
+        if (cost == null || price == null || price <= 0) return false;
+        const final = price * (1 - topTier.percent / 100);
+        return Math.round(((final - cost) / final) * 100) < rules.minMarginPercent && (margin(v) ?? 100) >= rules.minMarginPercent;
+      }).length
+    : 0;
 
   const start = () => {
     setDraft(Object.fromEntries(data.map((v) => [v.id, { price: v.resellerPriceCents, cost: v.costCents }])));
@@ -312,6 +363,12 @@ function Margins({ rules }: { rules: ResellerRules }) {
           {unpriced > 0 && priced.length > 0 && <span className="text-muted"> {t(`${unpriced} sans prix vendeur (vendues au prix client).`, `${unpriced} without a trade price (sold at the customer price).`)}</span>}
         </span>
       </motion.p>
+      {topTier && weakAtTop > 0 && (
+        <p className="mb-4 flex items-start gap-2 rounded-2xl bg-warn/10 p-3 text-sm">
+          <AlertTriangle className="mt-0.5 h-4 w-4 shrink-0 text-warn" />
+          <span>{t(`Au palier « ${L(topTier.name)} » (+${topTier.percent} %), ${weakAtTop} référence(s) passent sous ${rules.minMarginPercent} % de marge.`, `At the “${L(topTier.name)}” tier (+${topTier.percent}%), ${weakAtTop} item(s) fall below a ${rules.minMarginPercent}% margin.`)}</span>
+        </p>
+      )}
       <ul className="grid gap-3 md:grid-cols-2">
         {data.map((v) => {
           const m = margin(v);

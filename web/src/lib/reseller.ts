@@ -7,6 +7,24 @@ export interface ResellerAdvantage {
   text: Localized;
 }
 
+/** Palier de remise supplémentaire selon la quantité : nom, seuil et taux sont saisis par l'administratrice */
+export interface ResellerTier {
+  id: string;
+  name: Localized;
+  /** Nombre d'articles (tous produits confondus) à partir duquel le palier s'applique */
+  minQty: number;
+  /** Remise supplémentaire, en % du total au prix vendeur */
+  percent: number;
+}
+
+export const sortTiers = (tiers: ResellerTier[] | undefined | null) => [...(tiers ?? [])].sort((a, b) => a.minQty - b.minQty);
+
+/** Palier atteint pour une quantité (null : aucun) et prochain palier à viser */
+export function tierFor(tiers: ResellerTier[] | undefined | null, qty: number) {
+  const sorted = sortTiers(tiers);
+  return { reached: [...sorted].reverse().find((tier) => qty >= tier.minQty) ?? null, next: sorted.find((tier) => tier.minQty > qty) ?? null };
+}
+
 export type ResellerShippingMode = 'SHOP' | 'CUSTOM' | 'PAID';
 export type ResellerStatus = 'PENDING' | 'APPROVED' | 'SUSPENDED' | 'REJECTED';
 
@@ -14,6 +32,7 @@ export interface ResellerRules {
   enabled: boolean;
   firstOrderMinQty: number;
   reorderMinQty: number;
+  tiers: ResellerTier[];
   allowPromoCodes: boolean;
   maxPerLine: number;
   shippingMode: ResellerShippingMode;
@@ -38,7 +57,13 @@ export interface CartResellerInfo {
   missingQty: number;
   /** Remise moyenne du panier en % (indicatif) */
   percent: number;
+  /** Remise totale = prix vendeur + palier */
   discountCents: number;
+  /** Dont remise de palier (0 : aucun palier atteint) */
+  tierDiscountCents: number;
+  tierPercent: number;
+  tierName: Localized | null;
+  nextTier: { name: Localized; percent: number; minQty: number; missingQty: number } | null;
   companyName: string;
   allowPromoCodes: boolean;
 }
@@ -118,6 +143,7 @@ export interface ResellerMe {
     firstOrder: boolean;
     firstOrderMinQty: number;
     reorderMinQty: number;
+    tiers: ResellerTier[];
     allowPromoCodes: boolean;
     shippingMode: ResellerShippingMode;
     freeShippingFromCents: number;

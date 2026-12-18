@@ -136,7 +136,7 @@ export interface OrderDetail {
   totalCents: number;
   refundedCents: number;
   promoCode: string | null;
-  reseller?: { companyName: string; siret: string | null; percent: number } | null;
+  reseller?: { companyName: string; siret: string | null; percent: number; tierName?: Localized | null; tierPercent?: number; tierDiscountCents?: number } | null;
   shippingMethodName: Localized | string | null;
   shippingAddress: Record<string, string>;
   billingAddress: Record<string, string>;
