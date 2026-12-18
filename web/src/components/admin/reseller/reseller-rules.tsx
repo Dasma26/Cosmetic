@@ -317,6 +317,7 @@ function Margins({ rules }: { rules: ResellerRules }) {
           const m = margin(v);
           const price = priceOf(v);
           const bad = editing && invalid(v);
+          const discount = price != null && price > 0 && price < v.priceCents ? Math.round((1 - price / v.priceCents) * 100) : null;
           return (
             <li key={v.id} className={cx('min-w-0 rounded-2xl border p-3 transition-colors', editing ? 'border-primary/40' : 'border-line')}>
               <Link href={`/admin/produits/${v.productId}`} className="block truncate text-sm font-semibold hover:text-primary">{[...new Set([L(v.productName), L(v.variantName), v.volume].filter(Boolean))].join(' · ')}</Link>
@@ -330,8 +331,9 @@ function Margins({ rules }: { rules: ResellerRules }) {
                   <span className={cx('block whitespace-nowrap text-[clamp(0.65rem,17cqw,0.875rem)] font-semibold', price != null && 'text-primary')}>{price != null ? money(price) : '—'}</span>
                 </span>
                 <span className={cx('min-w-0 rounded-xl px-1 py-1.5 [container-type:inline-size]', m == null ? 'bg-soft' : m < rules.minMarginPercent ? 'bg-bad/12' : 'bg-ok/12')}>
-                  <span className="block text-[clamp(0.55rem,14cqw,0.7rem)] text-muted">{t('Marge', 'Margin')}</span>
-                  <span className={cx('block whitespace-nowrap text-[clamp(0.65rem,17cqw,0.875rem)] font-semibold', m == null ? 'text-muted' : m < rules.minMarginPercent ? 'text-bad' : 'text-ok')}>{m == null ? '—' : `${m} %`}</span>
+                  {/* Sans coût de revient, la marge est inconnue : on montre la remise accordée par rapport au prix client */}
+                  <span className="block text-[clamp(0.55rem,14cqw,0.7rem)] text-muted">{m == null && discount != null ? t('Remise', 'Discount') : t('Marge', 'Margin')}</span>
+                  <span className={cx('block whitespace-nowrap text-[clamp(0.65rem,17cqw,0.875rem)] font-semibold', m == null ? 'text-muted' : m < rules.minMarginPercent ? 'text-bad' : 'text-ok')}>{m != null ? `${m} %` : discount != null ? `− ${discount} %` : '—'}</span>
                 </span>
               </div>
               {editing && draft[v.id] && (
@@ -339,7 +341,7 @@ function Margins({ rules }: { rules: ResellerRules }) {
                   <Field label={t('Prix vendeur', 'Trade price')} error={bad ? t('Doit être inférieur au prix client', 'Must be lower than the customer price') : undefined}>
                     <MoneyInput cents={draft[v.id].price} onChange={(c) => patch(v.id, { price: c })} placeholder={t('ex. 11,00', 'e.g. 11.00')} />
                   </Field>
-                  <Field label={t('Coût de revient', 'Cost price')}>
+                  <Field label={t('Coût de revient', 'Cost price')} hint={costOf(v) == null ? t('Renseignez-le pour voir la marge', 'Fill it in to see the margin') : undefined}>
                     <MoneyInput cents={draft[v.id].cost} onChange={(c) => patch(v.id, { cost: c })} placeholder={t('ex. 5,00', 'e.g. 5.00')} />
                   </Field>
                 </motion.div>
