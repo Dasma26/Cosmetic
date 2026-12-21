@@ -34,14 +34,16 @@ const nextConfig = {
       { source: '/compte/:path*', headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }] },
     ];
   },
-  // Un seul site pour Google : l'ancien domaine et la version « www » renvoient (301, définitif) vers lessoinsdasma.fr,
-  // en gardant le chemin. Cela transfère à la nouvelle adresse la réputation de l'ancienne (truehairbydasma.fr, fiches Reservio…).
-  // Ne s'applique que si ces domaines sont ajoutés au projet Vercel (Settings → Domains).
+  // L'ancien domaine renvoie (301, définitif) vers le site officiel en gardant le chemin : la réputation de
+  // truehairbydasma.fr (fiches Reservio, annuaires…) passe à la nouvelle adresse. Ne s'applique que si ce domaine
+  // est ajouté au projet Vercel (Settings → Domains).
+  // « www » n'est volontairement PAS géré ici : la redirection www ↔ domaine nu se règle dans Vercel (Domains).
+  // La coder aussi ici crée une boucle infinie (ERR_TOO_MANY_REDIRECTS) dès que Vercel redirige dans l'autre sens.
   async redirects() {
     const target = (process.env.NEXT_PUBLIC_SITE_URL || 'https://lessoinsdasma.fr').replace(/\/$/, '');
-    const primary = new URL(target).host;
-    const aliases = ['www.lessoinsdasma.fr', 'truehairbydasma.fr', 'www.truehairbydasma.fr'].filter((h) => h !== primary);
-    return aliases.map((host) => ({ source: '/:path*', has: [{ type: 'host', value: host }], destination: `${target}/:path*`, permanent: true }));
+    const primary = new URL(target).host.replace(/^www\./, '');
+    const old = ['truehairbydasma.fr', 'www.truehairbydasma.fr'];
+    return old.filter((h) => h.replace(/^www\./, '') !== primary).map((host) => ({ source: '/:path*', has: [{ type: 'host', value: host }], destination: `${target}/:path*`, permanent: true }));
   },
   async rewrites() {
     return [{ source: '/api/:path*', destination: `${API_URL}/:path*` }];
