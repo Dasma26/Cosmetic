@@ -85,12 +85,14 @@ export class ContentService {
   async siteConfig(tenant: Tenant, locale: string) {
     const s = await this.tenants.getSettings(tenant.id);
     const now = new Date();
-    const [menus, banner] = await Promise.all([
+    const [menus, banner, hours] = await Promise.all([
       this.prisma.menu.findMany({ where: { tenantId: tenant.id } }),
       this.prisma.banner.findFirst({
         where: { tenantId: tenant.id, isActive: true, AND: [{ OR: [{ startsAt: null }, { startsAt: { lte: now } }] }, { OR: [{ endsAt: null }, { endsAt: { gte: now } }] }] },
         orderBy: { position: 'asc' },
       }),
+      // Horaires d'ouverture publiés (Google, page du salon) : ce sont les plages de rendez-vous réglées dans l'admin
+      this.prisma.availabilityRule.findMany({ where: { tenantId: tenant.id }, orderBy: [{ weekday: 'asc' }, { startTime: 'asc' }], select: { weekday: true, startTime: true, endTime: true } }),
     ]);
     const shop = s.shop;
     const out = {
@@ -111,7 +113,7 @@ export class ContentService {
         guestCheckout: (s.checkout as Record<string, any>).guestCheckout ?? true,
         minOrderCents: (s.checkout as Record<string, any>).minOrderCents ?? 0,
       },
-      booking: { location: s.booking.location, cancelNoticeHours: s.booking.cancelNoticeHours, minNoticeHours: s.booking.minNoticeHours, maxHorizonDays: s.booking.maxHorizonDays, requireAccount: s.booking.requireAccount },
+      booking: { location: s.booking.location, cancelNoticeHours: s.booking.cancelNoticeHours, minNoticeHours: s.booking.minNoticeHours, maxHorizonDays: s.booking.maxHorizonDays, requireAccount: s.booking.requireAccount, hours },
       vacation: s.vacation.enabled ? { enabled: true, message: s.vacation.message ?? null, until: s.vacation.until ?? null } : { enabled: false },
       reseller: { enabled: s.reseller.enabled, locator: s.reseller.enabled && s.reseller.locatorEnabled },
       banner: banner ? { id: banner.id, text: banner.text, link: banner.link } : null,

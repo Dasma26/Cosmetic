@@ -19,7 +19,7 @@ import { useToast } from '@/components/ui/toast';
 import { Picture } from './picture';
 import { ProductCardView, Stars } from './product-card';
 import { ReviewsSection } from './review-parts';
-import { useJsonLd, usePageMeta } from './use-page-meta';
+import { usePageMeta } from './use-page-meta';
 import { useWishlist } from './wishlist';
 import { ResellerPrice, useResellerQuote } from './reseller/reseller-price';
 import { Reveal, SafeHtml } from './parts';
@@ -157,23 +157,7 @@ export function ProductView({ slug }: { slug: string }) {
   const title = p ? L(p.seo?.title) || L(p.name) : undefined;
   const desc = p ? L(p.seo?.description) || L(p.shortDescription) : undefined;
   usePageMeta(title, desc, p?.images[0]?.jpegUrl ?? p?.images[0]?.url ?? null);
-  const jsonLd = useMemo(
-    () =>
-      p && variant
-        ? {
-            '@context': 'https://schema.org',
-            '@type': 'Product',
-            name: L(p.name),
-            description: L(p.shortDescription),
-            image: p.images.map((i) => i.jpegUrl ?? i.url),
-            sku: variant.sku ?? undefined,
-            ...(p.reviewCount > 0 ? { aggregateRating: { '@type': 'AggregateRating', ratingValue: p.averageRating, reviewCount: p.reviewCount } } : {}),
-            offers: { '@type': 'Offer', priceCurrency: site?.tenant.currency ?? 'EUR', price: (variant.priceCents / 100).toFixed(2), availability: variant.inStock ? 'https://schema.org/InStock' : 'https://schema.org/OutOfStock' },
-          }
-        : null,
-    [p, variant, site?.tenant.currency, L],
-  );
-  useJsonLd(jsonLd);
+  // Les données structurées « Product » sont écrites par le serveur (app/(site)/boutique/[slug]/page.tsx) : Google les lit sans JavaScript
 
   if (isLoading) return <PageLoader />;
   if (isError || !p || !variant)

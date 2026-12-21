@@ -2,7 +2,7 @@
 
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
-import { useEffect, useMemo, useState, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
 import { AnimatePresence, motion } from 'framer-motion';
 import { Handshake, Mail, MapPin, Palmtree, Phone, Search, User, X, ChevronDown } from 'lucide-react';
 import { Logo, LangSwitch, ThemeToggle } from '@/components/brand/brand';
@@ -17,8 +17,6 @@ import { CartButton, CartDrawer } from './cart-drawer';
 import { InstallButton, InstallPrompt } from './install-prompt';
 import { NewsletterForm } from './newsletter-form';
 import { SocialLinks } from './social-links';
-import { useJsonLd } from './use-page-meta';
-import { publicSocials } from '@/lib/socials';
 import { SearchOverlay } from './search-overlay';
 import { mapsUrl } from '@/lib/maps';
 
@@ -36,6 +34,7 @@ function useHeaderMenu(): MenuItem[] {
     { label: t('Accueil', 'Home'), href: '/' },
     ...(modules.shop !== false ? [{ label: t('Boutique', 'Shop'), href: '/boutique' }] : []),
     ...(modules.booking !== false ? [{ label: t('Rendez-vous', 'Appointments'), href: '/rendez-vous' }] : []),
+    ...(modules.booking !== false ? [{ label: t('Le salon', 'The salon'), href: '/salon' }] : []),
     { label: t('À propos', 'About'), href: '/a-propos' },
     { label: t('Contact', 'Contact'), href: '/contact' },
   ];
@@ -242,16 +241,11 @@ function Footer() {
   const legal = useMenu('footer-legal', []);
   const shop = site?.shop;
   const modules = site?.tenant.modules ?? {};
-  // Données structurées « Organization » : relie le site à ses comptes de réseaux sociaux (SEO)
-  const sameAs = useMemo(() => publicSocials(shop?.socials).filter((l) => l.key !== 'whatsapp').map((l) => l.href), [shop?.socials]);
-  const orgLd = useMemo(
-    () => (shop?.name ? { '@context': 'https://schema.org', '@type': 'Organization', name: shop.name, ...(sameAs.length ? { sameAs } : {}) } : null),
-    [shop?.name, sameAs],
-  );
-  useJsonLd(orgLd);
+  // Les données structurées de l'établissement (nom, adresse, horaires, réseaux) sont écrites par le serveur dans app/layout.tsx
   const links: MenuItem[] = [
     ...(modules.shop !== false ? [{ label: t('Boutique', 'Shop'), href: '/boutique' }] : []),
     ...(modules.booking !== false ? [{ label: t('Prendre rendez-vous', 'Book an appointment'), href: '/rendez-vous' }] : []),
+    ...(modules.booking !== false ? [{ label: t('Le salon', 'The salon'), href: '/salon' }] : []),
     { label: t('Questions fréquentes', 'FAQ'), href: '/faq' },
     { label: t('Suivre ma commande', 'Track my order'), href: '/suivi' },
     { label: t('Contact', 'Contact'), href: '/contact' },

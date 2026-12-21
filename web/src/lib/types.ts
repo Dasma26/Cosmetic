@@ -267,13 +267,28 @@ export interface SiteConfig {
   };
   shop: { name: string; email: string | null; phone: string | null; address: Record<string, string> | null; socials: Record<string, string>; returnPolicyDays: number };
   checkout: { freeShippingThresholdCents: number; guestCheckout: boolean; minOrderCents: number; abandonedCartEnabled?: boolean; abandonedCartHours?: number; abandonedCartPromoCode?: string | null };
-  booking: { location: string; cancelNoticeHours: number; minNoticeHours: number; maxHorizonDays: number; requireAccount: boolean };
+  booking: { location: string; cancelNoticeHours: number; minNoticeHours: number; maxHorizonDays: number; requireAccount: boolean; /** Horaires d'ouverture (1 = lundi … 7 = dimanche) */ hours?: { weekday: number; startTime: string; endTime: string }[] };
   vacation: { enabled: boolean; message?: string | null; until?: string | null };
   reseller?: { enabled: boolean; locator: boolean };
   pushPublicKey: string | null;
   banner?: { id: string; text: string; link: string | null } | null;
   menus?: Record<string, MenuItem[]>;
-  seo?: { defaultTitle?: string; defaultDescription?: string; [k: string]: unknown };
+  seo?: {
+    defaultTitle?: string;
+    defaultDescription?: string;
+    shareImageUrl?: string;
+    /** Lien de la fiche Google (Google Business Profile) */
+    googleProfileUrl?: string;
+    /** Lien direct « Laisser un avis » de la fiche Google */
+    googleReviewUrl?: string;
+    /** Code de validation Google Search Console (balise HTML) */
+    googleSiteVerification?: string;
+    /** Autres fiches officielles (Reservio, PagesJaunes, HeadSpaMap…) : une adresse par ligne */
+    sameAs?: string[] | string;
+    latitude?: number | string;
+    longitude?: number | string;
+    [k: string]: unknown;
+  };
   googleClientId?: string | null;
   /** Services ID « Se connecter avec Apple » (vide : bouton masqué) */
   appleClientId?: string | null;

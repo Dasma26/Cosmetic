@@ -361,12 +361,51 @@ export function SeoSection({ base }: { base: Obj | undefined }) {
   const { t } = useI18n();
   const s = useSection('seo', base);
   const d = s.draft;
+  const sameAsText = Array.isArray(d.sameAs) ? (d.sameAs as string[]).join('\n') : String(d.sameAs ?? '');
+  const isUrl = (v: unknown) => !v || /^https?:\/\/\S+$/i.test(String(v).trim());
+  const coord = (v: unknown, max: number) => v === undefined || v === null || v === '' || (Number.isFinite(Number(String(v).replace(',', '.'))) && Math.abs(Number(String(v).replace(',', '.'))) <= max);
+  const save = () => {
+    const lines = sameAsText.split(/\s+/).map((x) => x.trim()).filter(Boolean);
+    if (!isUrl(d.googleProfileUrl) || !isUrl(d.googleReviewUrl) || !lines.every((x) => isUrl(x))) throw new Error(t('Les liens doivent commencer par https://', 'Links must start with https://'));
+    if (!coord(d.latitude, 90) || !coord(d.longitude, 180)) throw new Error(t('Latitude ou longitude invalide', 'Invalid latitude or longitude'));
+    return s.save({
+      ...d,
+      googleProfileUrl: String(d.googleProfileUrl ?? '').trim(),
+      googleReviewUrl: String(d.googleReviewUrl ?? '').trim(),
+      googleSiteVerification: String(d.googleSiteVerification ?? '').trim().replace(/^.*content=["']?([\w-]+)["']?.*$/i, '$1'),
+      sameAs: lines,
+    });
+  };
   return (
-    <EditableSection title={t('Référencement (SEO)', 'Search engines (SEO)')} description={t('Titre et description par défaut dans Google et lors d’un partage.', 'Default title and description on Google and when shared.')} onSave={() => s.save()} onCancel={s.cancel}>
+    <EditableSection title={t('Référencement (SEO)', 'Search engines (SEO)')} description={t('Titre et description par défaut dans Google et lors d’un partage.', 'Default title and description on Google and when shared.')} onSave={save} onCancel={s.cancel}>
       <div className="space-y-4">
         <LocalizedInput label={t('Titre par défaut', 'Default title')} value={d.defaultTitle as Localized} onChange={(v) => s.set({ defaultTitle: v })} maxLength={70} />
         <LocalizedInput label={t('Description par défaut', 'Default description')} multiline rows={3} value={d.defaultDescription as Localized} onChange={(v) => s.set({ defaultDescription: v })} maxLength={170} />
-        <ImageField label={t('Image de partage', 'Share image')} value={d.shareImageUrl} onChange={(v) => s.set({ shareImageUrl: v })} hint={t('Affichée sur WhatsApp, Facebook…', 'Shown on WhatsApp, Facebook…')} />
+        <ImageField label={t('Image de partage', 'Share image')} value={d.shareImageUrl} onChange={(v) => s.set({ shareImageUrl: v })} hint={t('Affichée sur WhatsApp, Facebook… Sans image, une carte aux couleurs de la boutique est créée automatiquement.', 'Shown on WhatsApp, Facebook… Without an image, a card in the shop colours is generated.')} />
+
+        <div className="border-t border-line pt-4">
+          <p className="mb-3 text-sm font-semibold">{t('Visibilité sur Google', 'Google visibility')}</p>
+          <div className="space-y-4">
+            <Grid>
+              <Field label={t('Lien de la fiche Google', 'Google Business Profile link')} hint={t('Google Maps → votre fiche → Partager → Copier le lien.', 'Google Maps → your profile → Share → Copy link.')}>
+                <Input type="url" inputMode="url" value={String(d.googleProfileUrl ?? '')} onChange={(e) => s.set({ googleProfileUrl: e.target.value })} placeholder="https://maps.app.goo.gl/…" />
+              </Field>
+              <Field label={t('Lien « Laisser un avis »', 'Review link')} hint={t('Fiche Google → Demander des avis → Copier le lien.', 'Google profile → Get more reviews → Copy link.')}>
+                <Input type="url" inputMode="url" value={String(d.googleReviewUrl ?? '')} onChange={(e) => s.set({ googleReviewUrl: e.target.value })} placeholder="https://g.page/r/…/review" />
+              </Field>
+              <Field label={t('Code de validation Search Console', 'Search Console verification code')} hint={t('Search Console → Balise HTML : collez la balise entière ou seulement le code.', 'Search Console → HTML tag: paste the whole tag or just the code.')}>
+                <Input value={String(d.googleSiteVerification ?? '')} onChange={(e) => s.set({ googleSiteVerification: e.target.value })} placeholder="xxxxxxxxxxxxxxxxxxxxxxxx" />
+              </Field>
+              <div className="grid grid-cols-2 gap-3">
+                <Field label={t('Latitude', 'Latitude')}><Input inputMode="decimal" value={String(d.latitude ?? '')} onChange={(e) => s.set({ latitude: e.target.value })} placeholder="48.9" /></Field>
+                <Field label={t('Longitude', 'Longitude')}><Input inputMode="decimal" value={String(d.longitude ?? '')} onChange={(e) => s.set({ longitude: e.target.value })} placeholder="1.8" /></Field>
+              </div>
+            </Grid>
+            <Field label={t('Autres fiches officielles', 'Other official listings')} hint={t('Une adresse par ligne : Reservio, PagesJaunes, HeadSpaMap, Planity… Elles confirment à Google que ces fiches sont bien les vôtres.', 'One link per line: booking sites, directories… They tell Google these listings are yours.')}>
+              <Textarea rows={4} value={sameAsText} onChange={(e) => s.set({ sameAs: e.target.value })} placeholder={'https://true-hair-by-dasma.reservio.com\nhttps://www.pagesjaunes.fr/…'} />
+            </Field>
+          </div>
+        </div>
       </div>
     </EditableSection>
   );

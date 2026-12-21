@@ -34,6 +34,15 @@ const nextConfig = {
       { source: '/compte/:path*', headers: [{ key: 'X-Robots-Tag', value: 'noindex, nofollow' }] },
     ];
   },
+  // Un seul site pour Google : l'ancien domaine et la version « www » renvoient (301, définitif) vers lessoinsdasma.fr,
+  // en gardant le chemin. Cela transfère à la nouvelle adresse la réputation de l'ancienne (truehairbydasma.fr, fiches Reservio…).
+  // Ne s'applique que si ces domaines sont ajoutés au projet Vercel (Settings → Domains).
+  async redirects() {
+    const target = (process.env.NEXT_PUBLIC_SITE_URL || 'https://lessoinsdasma.fr').replace(/\/$/, '');
+    const primary = new URL(target).host;
+    const aliases = ['www.lessoinsdasma.fr', 'truehairbydasma.fr', 'www.truehairbydasma.fr'].filter((h) => h !== primary);
+    return aliases.map((host) => ({ source: '/:path*', has: [{ type: 'host', value: host }], destination: `${target}/:path*`, permanent: true }));
+  },
   async rewrites() {
     return [{ source: '/api/:path*', destination: `${API_URL}/:path*` }];
   },
