@@ -27,11 +27,15 @@ export const viewport: Viewport = {
 // Applique le thème mémorisé avant le premier affichage : pas d'éclair blanc en mode sombre
 const NO_FLASH = `try{var m=localStorage.getItem('dasma-theme');if(m==='dark'||(m==='system'&&window.matchMedia('(prefers-color-scheme: dark)').matches)){document.documentElement.classList.add('dark')}}catch(e){}`;
 
+// Garde de côté la proposition d'installation du navigateur : elle peut arriver avant que la page soit prête
+const EARLY_INSTALL = `window.addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__dasmaBip=e});`;
+
 export default function RootLayout({ children }: { children: ReactNode }) {
   return (
     <html lang="fr" suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: NO_FLASH }} />
+        <script dangerouslySetInnerHTML={{ __html: EARLY_INSTALL }} />
       </head>
       <body>
         <Providers>{children}</Providers>
