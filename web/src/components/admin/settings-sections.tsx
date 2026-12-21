@@ -368,12 +368,16 @@ export function SeoSection({ base }: { base: Obj | undefined }) {
     const lines = sameAsText.split(/\s+/).map((x) => x.trim()).filter(Boolean);
     if (!isUrl(d.googleProfileUrl) || !isUrl(d.googleReviewUrl) || !lines.every((x) => isUrl(x))) throw new Error(t('Les liens doivent commencer par https://', 'Links must start with https://'));
     if (!coord(d.latitude, 90) || !coord(d.longitude, 180)) throw new Error(t('Latitude ou longitude invalide', 'Invalid latitude or longitude'));
+    const delay = d.reviewRequestDelayHours === undefined || d.reviewRequestDelayHours === '' ? 3 : Number(d.reviewRequestDelayHours);
+    if (!Number.isInteger(delay) || delay < 1 || delay > 72) throw new Error(t('Le délai d’envoi doit être un nombre entier d’heures entre 1 et 72', 'The delay must be a whole number of hours between 1 and 72'));
     return s.save({
       ...d,
       googleProfileUrl: String(d.googleProfileUrl ?? '').trim(),
       googleReviewUrl: String(d.googleReviewUrl ?? '').trim(),
       googleSiteVerification: String(d.googleSiteVerification ?? '').trim().replace(/^.*content=["']?([\w-]+)["']?.*$/i, '$1'),
       sameAs: lines,
+      reviewRequestEnabled: d.reviewRequestEnabled !== false,
+      reviewRequestDelayHours: delay,
     });
   };
   return (
@@ -401,6 +405,19 @@ export function SeoSection({ base }: { base: Obj | undefined }) {
                 <Field label={t('Longitude', 'Longitude')}><Input inputMode="decimal" value={String(d.longitude ?? '')} onChange={(e) => s.set({ longitude: e.target.value })} placeholder="1.8" /></Field>
               </div>
             </Grid>
+            <div className="rounded-xl border border-line p-3 space-y-3">
+              <Switch
+                checked={d.reviewRequestEnabled !== false}
+                onChange={(v) => s.set({ reviewRequestEnabled: v })}
+                label={t('Demander un avis Google après chaque rendez-vous', 'Ask for a Google review after each appointment')}
+                description={t('Un e-mail est envoyé une seule fois par rendez-vous (et au plus une fois par mois à la même cliente), uniquement si le lien « Laisser un avis » ci-dessus est renseigné. Les rendez-vous annulés ou manqués sont ignorés.', 'One e-mail per appointment (and at most one a month to the same customer), only if the review link above is set. Cancelled and no-show appointments are skipped.')}
+              />
+              {d.reviewRequestEnabled !== false && (
+                <Field label={t('Délai d’envoi (heures après la fin du rendez-vous)', 'Delay (hours after the appointment ends)')} hint={t('Entre 1 et 72 h. 3 h : la cliente est encore sous le charme de son rendez-vous.', 'Between 1 and 72 h. 3 h works well.')}>
+                  <Input type="number" inputMode="numeric" min={1} max={72} value={String(d.reviewRequestDelayHours ?? 3)} onChange={(e) => s.set({ reviewRequestDelayHours: e.target.value })} />
+                </Field>
+              )}
+            </div>
             <Field label={t('Autres fiches officielles', 'Other official listings')} hint={t('Une adresse par ligne : Reservio, PagesJaunes, HeadSpaMap, Planity… Elles confirment à Google que ces fiches sont bien les vôtres.', 'One link per line: booking sites, directories… They tell Google these listings are yours.')}>
               <Textarea rows={4} value={sameAsText} onChange={(e) => s.set({ sameAs: e.target.value })} placeholder={'https://true-hair-by-dasma.reservio.com\nhttps://www.pagesjaunes.fr/…'} />
             </Field>

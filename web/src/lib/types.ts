@@ -287,6 +287,9 @@ export interface SiteConfig {
     sameAs?: string[] | string;
     latitude?: number | string;
     longitude?: number | string;
+    /** Demande d'avis Google par e-mail après chaque rendez-vous (active par défaut si le lien d'avis est renseigné) */
+    reviewRequestEnabled?: boolean;
+    reviewRequestDelayHours?: number;
     [k: string]: unknown;
   };
   googleClientId?: string | null;

@@ -2,6 +2,7 @@ import { InjectQueue, Processor, WorkerHost } from '@nestjs/bullmq';
 import { Injectable, Logger, Module, OnModuleInit } from '@nestjs/common';
 import { BullModule } from '@nestjs/bullmq';
 import type { Job, Queue } from 'bullmq';
+import { t } from '../../common/utils';
 import { PrismaService } from '../../prisma/prisma.service';
 import { QUEUE_MAINTENANCE } from '../../queues';
 import { BookingModule } from '../booking/booking.module';
@@ -14,6 +15,7 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { OrdersModule } from '../orders/orders.module';
 import { OrdersService } from '../orders/orders.service';
 import { TenantsService } from '../tenants/tenants.service';
+import { REVIEW_MARK, REVIEW_REPEAT_DAYS, reviewRequestPlan, reviewWindow } from './review-requests';
 
 const MINUTE = 60_000;
 
@@ -25,6 +27,7 @@ const SCHEDULES: { name: string; every: number }[] = [
   { name: 'abandoned-carts', every: 30 * MINUTE },
   { name: 'campaigns', every: 2 * MINUTE },
   { name: 'review-requests', every: 60 * MINUTE },
+  { name: 'appointment-review-requests', every: 30 * MINUTE },
   { name: 'cleanup', every: 24 * 60 * MINUTE },
 ];
 
@@ -78,6 +81,8 @@ export class MaintenanceProcessor extends WorkerHost implements OnModuleInit {
         return this.campaigns.dispatch();
       case 'review-requests':
         return this.reviewRequests();
+      case 'appointment-review-requests':
+        return this.appointmentReviewRequests();
       case 'cleanup':
         return this.cleanup();
       default:
@@ -163,6 +168,47 @@ export class MaintenanceProcessor extends WorkerHost implements OnModuleInit {
       }
     }
     if (sent) this.logger.log(`${sent} demande(s) d'avis envoyée(s)`);
+    return sent;
+  }
+
+  /**
+   * Demande d'avis Google, quelques heures après la fin d'un rendez-vous (3 h par défaut, réglable ou désactivable
+   * dans Réglages → Référencement). Une seule fois par rendez-vous, et au plus une fois par période pour une même
+   * cliente. Concerne les rendez-vous « réalisés » ou confirmés et passés ; ceux annulés ou marqués absents sont ignorés.
+   */
+  private async appointmentReviewRequests() {
+    const tenants = await this.prisma.tenant.findMany({ where: { status: 'ACTIVE' } });
+    let sent = 0;
+    for (const tenant of tenants) {
+      if (!this.tenants.isModuleEnabled(tenant, 'booking')) continue;
+      const settings = await this.tenants.getSettings(tenant.id);
+      const plan = reviewRequestPlan(settings.seo);
+      if (!plan) continue;
+      const { from, to } = reviewWindow(Date.now(), plan.delayHours);
+      const appointments = await this.prisma.appointment.findMany({
+        where: { tenantId: tenant.id, status: { in: ['COMPLETED', 'CONFIRMED'] }, endAt: { gte: from, lt: to }, NOT: { remindersSent: { has: REVIEW_MARK } } },
+        include: { service: true },
+        orderBy: { endAt: 'asc' },
+        take: 100,
+      });
+      for (const a of appointments) {
+        // Marquer d'abord : même si l'envoi échoue ou si deux serveurs tournent, la cliente ne reçoit jamais deux demandes
+        const claimed = await this.prisma.appointment.updateMany({ where: { id: a.id, NOT: { remindersSent: { has: REVIEW_MARK } } }, data: { remindersSent: { push: REVIEW_MARK } } });
+        if (!claimed.count || !a.customerEmail || a.customerEmail.endsWith('@deleted.invalid')) continue;
+        const recent = await this.prisma.emailLog.count({ where: { tenantId: tenant.id, to: a.customerEmail, templateKey: 'appointment.review', createdAt: { gt: new Date(Date.now() - REVIEW_REPEAT_DAYS * 86_400_000) } } });
+        if (recent) continue;
+        const path = `/compte/rendez-vous/${a.id}`;
+        await this.notifications.notify(
+          tenant.id,
+          'appointment.review',
+          { userId: a.userId, email: a.customerEmail, locale: a.locale, name: a.customerName.split(' ')[0] },
+          { customer: { firstName: a.customerName.split(' ')[0] }, appointment: { serviceName: t(a.service.name, a.locale) }, reviewUrl: plan.url },
+          { category: 'marketing', url: path },
+        );
+        sent++;
+      }
+    }
+    if (sent) this.logger.log(`${sent} demande(s) d'avis Google envoyée(s) après rendez-vous`);
     return sent;
   }
 

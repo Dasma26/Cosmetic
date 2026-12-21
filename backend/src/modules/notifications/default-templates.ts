@@ -223,6 +223,18 @@ export const DEFAULT_EMAIL_TEMPLATES: DefaultTemplate[] = [
     },
   },
   {
+    key: 'appointment.review',
+    subject: { fr: 'Votre avis sur votre rendez-vous, {{customer.firstName}}', en: 'Your feedback on your appointment, {{customer.firstName}}' },
+    html: {
+      fr: `<h1>Merci pour votre visite !</h1><p>Bonjour {{customer.firstName}}, merci d'avoir choisi {{shop.tradeName}} pour <strong>{{appointment.serviceName}}</strong>. Votre avis sur Google, qu'il soit enthousiaste ou critique, nous aide à progresser et permet à d'autres clientes de nous trouver. Cela prend 30 secondes.</p>{{#button reviewUrl}}Laisser un avis Google{{/button}}<p class="muted">Une remarque à nous faire en privé ? Répondez simplement à cet e-mail.</p>`,
+      en: `<h1>Thank you for your visit!</h1><p>Hi {{customer.firstName}}, thank you for choosing {{shop.tradeName}} for <strong>{{appointment.serviceName}}</strong>. Your Google review, whether glowing or critical, helps us improve and helps other customers find us. It takes 30 seconds.</p>{{#button reviewUrl}}Leave a Google review{{/button}}<p class="muted">Something to tell us privately? Just reply to this email.</p>`,
+    },
+    push: {
+      fr: { title: 'Votre avis compte', body: '{{appointment.serviceName}} : un avis Google en 30 secondes' },
+      en: { title: 'Your feedback matters', body: '{{appointment.serviceName}}: a Google review in 30 seconds' },
+    },
+  },
+  {
     key: 'waitlist.available',
     subject: { fr: 'Un créneau s’est libéré', en: 'A slot just opened up' },
     html: {
