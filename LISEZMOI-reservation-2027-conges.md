@@ -1,5 +1,10 @@
 # Réservations 2027 et congés qui ne bloquent pas
 
+## Mise à jour : agenda mobile et grisé complet
+- **Téléphone** : l'agenda affiche un jour à la fois (c'est voulu, l'écran est étroit), mais on ne voyait que ce jour sans repère. Une **barre des 7 jours de la semaine** est maintenant en haut (jour sélectionné en couleur, point = il y a des rendez-vous, jour grisé et barré = fermé). On peut aussi **balayer** l'écran à gauche/droite pour changer de jour, et la colonne des heures n'est plus rognée.
+- **Libellé « Aujourd'hui »** : ce bouton est un raccourci pour revenir à aujourd'hui, il ne change donc pas. À côté de la date, un libellé relatif apparaît : « Aujourd'hui », « Demain », « Après-demain », « Hier », « Dans 5 jours »… (sur ordinateur : « Cette semaine », « Semaine prochaine »…). Le bouton « Aujourd'hui » est coloré quand on est sur aujourd'hui, et le petit icône calendrier permet de sauter directement à une date.
+- **Tout ce qui n'est pas réservable est grisé** : jours et heures hors horaires d'ouverture (ex. mercredi fermé), congés, plages bloquées et mode vacances (Réglages). Les ouvertures exceptionnelles réouvrent la plage.
+
 ## Mise à jour : congé visible dans l'agenda
 Le congé saisi par ta cliente est « 25 déc. 08:00 → **1 déc. 2027** 23:59 » : il bloque donc **toutes les réservations pendant près d'un an** (c'est ce qui grise janvier 2027 côté clientes). Il faut le vérifier avec elle : voulait-elle le 1er **janvier** 2027 ?
 Autre cause de confusion : l'agenda de l'admin n'affichait pas les congés, donc le calendrier semblait « ouvert ». Désormais :

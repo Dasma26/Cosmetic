@@ -4,13 +4,13 @@ import { useEffect, useMemo, useRef, useState, type DragEvent } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { ChevronLeft, ChevronRight, ClipboardList, Plus } from 'lucide-react';
+import { CalendarDays, ChevronLeft, ChevronRight, ClipboardList, Plus } from 'lucide-react';
 import { ApiError, api, errorMessage } from '@/lib/api';
 import { cx } from '@/lib/format';
 import { useIsDesktop } from '@/lib/hooks';
 import { useI18n } from '@/lib/i18n';
 import { useSite } from '@/lib/theme';
-import { addDays, dayLabel, mondayOf, sameDay, todayIn, ymdKey, zoned, zonedToDate, type Ymd } from '@/lib/tz';
+import { addDays, dayLabel, mondayOf, sameDay, todayIn, weekdayOf, ymdKey, zoned, zonedToDate, type Ymd } from '@/lib/tz';
 import type { Appointment } from '@/lib/types';
 import { AppointmentDrawer, toLocalInput } from '@/components/admin/appointment-drawer';
 import { Closures, WeeklyHours } from '@/components/admin/availability-panels';
@@ -69,9 +69,10 @@ export function AgendaView() {
   }, [tz, linked.data?.id]);
 
   const monday = mondayOf(day);
-  const days = desktop ? Array.from({ length: 7 }, (_, i) => addDays(monday, i)) : [day];
-  const from = zonedToDate(days[0].y, days[0].m, days[0].d, 0, 0, tz).toISOString();
-  const last = days[days.length - 1];
+  const week = Array.from({ length: 7 }, (_, i) => addDays(monday, i));
+  const days = desktop ? week : [day];
+  const from = zonedToDate(week[0].y, week[0].m, week[0].d, 0, 0, tz).toISOString();
+  const last = week[6];
   const to = zonedToDate(last.y, last.m, last.d, 23, 59, tz).toISOString();
 
   const { data: list } = useQuery({
@@ -82,23 +83,66 @@ export function AgendaView() {
     enabled: tab === 'calendar',
   });
 
-  // Congés et plages bloquées : affichés en hachuré dans le calendrier (même requête que l'onglet « Congés »)
+  // Ce qui n'est pas réservable est grisé : jours/heures hors horaires d'ouverture, congés, plages bloquées, mode vacances
   const { data: exceptions } = useQuery({ queryKey: ['admin', 'agenda', 'exceptions'], queryFn: () => api.get<{ id: string; type: 'CLOSED' | 'OPEN' | 'BLOCKED'; startAt: string; endAt: string; reason?: string | null }[]>('/admin/agenda/exceptions'), enabled: tab === 'calendar' });
-  /** Plages fermées d'une journée, en minutes depuis minuit (heure de la boutique) */
-  const closedOn = (d: Ymd) => {
+  const { data: rules } = useQuery({ queryKey: ['admin', 'agenda', 'rules'], queryFn: () => api.get<{ weekday: number; startTime: string; endTime: string }[]>('/admin/agenda/rules'), enabled: tab === 'calendar' });
+  const vacation = site?.vacation?.enabled ? site.vacation : null;
+  const hm = (v: string) => { const [h, m] = v.split(':').map(Number); return h * 60 + (m || 0); };
+  type Block = { from: number; to: number; label: string; kind: 'rules' | 'exception' | 'vacation' };
+  /** Plages non réservables d'une journée, en minutes depuis minuit (heure de la boutique) */
+  const closedOn = (d: Ymd): Block[] => {
     const dayStart = zonedToDate(d.y, d.m, d.d, 0, 0, tz).getTime();
     const n = addDays(d, 1);
     const dayEnd = zonedToDate(n.y, n.m, n.d, 0, 0, tz).getTime();
-    const out: { from: number; to: number; label: string }[] = [];
-    for (const e of exceptions ?? []) {
-      if (e.type === 'OPEN') continue;
+    const out: Block[] = [];
+    const clip = (e: { startAt: string; endAt: string }) => {
       const a = Math.max(new Date(e.startAt).getTime(), dayStart);
       const b = Math.min(new Date(e.endAt).getTime(), dayEnd);
-      if (b <= a) continue;
-      out.push({ from: Math.round((a - dayStart) / 60_000), to: Math.round((b - dayStart) / 60_000), label: e.reason?.trim() || (e.type === 'BLOCKED' ? t('Bloqué', 'Blocked') : t('Fermé', 'Closed')) });
+      return b > a ? ([Math.round((a - dayStart) / 60_000), Math.round((b - dayStart) / 60_000)] as const) : null;
+    };
+    if (vacation) {
+      const until = vacation.until ? vacation.until.slice(0, 10) : null;
+      if (!until || ymdKey(d) <= until) out.push({ from: 0, to: 1440, label: t('Vacances', 'Holiday'), kind: 'vacation' });
+    }
+    // Horaires d'ouverture de la semaine (+ ouvertures exceptionnelles) : tout le reste est « fermé »
+    if (rules) {
+      const open: [number, number][] = rules.filter((r) => r.weekday === weekdayOf(d)).map((r) => [hm(r.startTime), hm(r.endTime)]);
+      for (const e of exceptions ?? []) if (e.type === 'OPEN') { const c = clip(e); if (c) open.push([c[0], c[1]]); }
+      open.sort((a, b) => a[0] - b[0]);
+      let cursor = 0;
+      for (const [a, b] of open) { if (a > cursor) out.push({ from: cursor, to: a, label: t('Fermé', 'Closed'), kind: 'rules' }); cursor = Math.max(cursor, b); }
+      if (cursor < 1440) out.push({ from: cursor, to: 1440, label: t('Fermé', 'Closed'), kind: 'rules' });
+    }
+    for (const e of exceptions ?? []) {
+      if (e.type === 'OPEN') continue;
+      const c = clip(e);
+      if (c) out.push({ from: c[0], to: c[1], label: e.reason?.trim() || (e.type === 'BLOCKED' ? t('Bloqué', 'Blocked') : t('Congé', 'Time off')), kind: 'exception' });
     }
     return out;
   };
+  /** Journée entièrement fermée (aucun horaire, congé, vacances) */
+  const isDayClosed = (d: Ymd) => closedOn(d).some((c) => c.from <= START_H * 60 && c.to >= END_H * 60 - 5) || (!!rules && closedOn(d).reduce((acc, c) => acc + (Math.min(c.to, END_H * 60) - Math.max(c.from, START_H * 60) > 0 ? Math.min(c.to, END_H * 60) - Math.max(c.from, START_H * 60) : 0), 0) >= (END_H - START_H) * 60 - 5);
+
+  /** Libellé relatif : « Aujourd'hui », « Demain », « Après-demain », « Hier »… */
+  const dayDiff = (a: Ymd, b: Ymd) => Math.round((Date.UTC(a.y, a.m - 1, a.d) - Date.UTC(b.y, b.m - 1, b.d)) / 86_400_000);
+  const relative = (d: Ymd) => {
+    const n = dayDiff(d, todayIn(tz));
+    if (n === 0) return t("Aujourd'hui", 'Today');
+    if (n === 1) return t('Demain', 'Tomorrow');
+    if (n === 2) return t('Après-demain', 'In 2 days');
+    if (n === -1) return t('Hier', 'Yesterday');
+    if (n === -2) return t('Avant-hier', '2 days ago');
+    return n > 0 ? t(`Dans ${n} jours`, `In ${n} days`) : t(`Il y a ${-n} jours`, `${-n} days ago`);
+  };
+  const relativeWeek = () => {
+    const n = Math.round(dayDiff(mondayOf(day), mondayOf(todayIn(tz))) / 7);
+    if (n === 0) return t('Cette semaine', 'This week');
+    if (n === 1) return t('Semaine prochaine', 'Next week');
+    if (n === -1) return t('Semaine dernière', 'Last week');
+    return n > 0 ? t(`Dans ${n} semaines`, `In ${n} weeks`) : t(`Il y a ${-n} semaines`, `${-n} weeks ago`);
+  };
+  // Balayage gauche / droite sur téléphone : jour suivant / précédent
+  const touch = useRef<{ x: number; y: number } | null>(null);
 
   useEffect(() => {
     if (tab === 'calendar' && scroller.current) scroller.current.scrollTop = Math.max(0, (8 - START_H) * HOUR_PX - 10);
@@ -174,22 +218,58 @@ export function AgendaView() {
             <div className="flex flex-wrap items-center justify-between gap-3 border-b border-line p-3">
               <div className="flex items-center gap-2">
                 <Button size="icon" variant="outline" icon={ChevronLeft} aria-label={t('Précédent', 'Previous')} onClick={() => setDay(addDays(day, -step))} />
-                <Button size="sm" variant="outline" onClick={() => setDay(today)}>{t("Aujourd'hui", 'Today')}</Button>
+                <Button size="sm" variant={(desktop ? week.some((w) => sameDay(w, today)) : sameDay(day, today)) ? 'primary' : 'outline'} onClick={() => setDay(today)}>{t("Aujourd'hui", 'Today')}</Button>
                 <Button size="icon" variant="outline" icon={ChevronRight} aria-label={t('Suivant', 'Next')} onClick={() => setDay(addDays(day, step))} />
+                <label className="btn btn-outline btn-icon relative cursor-pointer" aria-label={t('Aller à une date', 'Go to a date')}>
+                  <CalendarDays className="h-5 w-5" />
+                  <input type="date" value={ymdKey(day)} onChange={(e) => { const [y, m, d] = e.target.value.split('-').map(Number); if (y && m && d) setDay({ y, m, d }); }} className="absolute inset-0 cursor-pointer opacity-0" />
+                </label>
               </div>
-              <h2 className="text-base font-semibold capitalize sm:text-lg">{title}</h2>
+              <div className="flex min-w-0 flex-col">
+                <h2 className="text-base font-semibold capitalize sm:text-lg">{title}</h2>
+                <span className="text-xs font-medium text-primary">{desktop ? relativeWeek() : relative(day)}</span>
+              </div>
               <Switch checked={showCancelled} onChange={setShowCancelled} label={t('Annulés', 'Cancelled')} />
             </div>
 
-            <div ref={scroller} className="max-h-[70vh] overflow-auto">
-              <div className="grid min-w-[640px] sm:min-w-0" style={{ gridTemplateColumns: `52px repeat(${days.length}, minmax(0, 1fr))` }}>
+            {!desktop && (
+              <div className="grid grid-cols-7 gap-1 border-b border-line px-2 py-2">
+                {week.map((d) => {
+                  const shut = isDayClosed(d);
+                  const count = (byDay.get(ymdKey(d)) ?? []).filter((a) => a.status !== 'CANCELLED').length;
+                  const selected = sameDay(d, day);
+                  return (
+                    <button key={ymdKey(d)} type="button" onClick={() => setDay(d)} className={cx('flex flex-col items-center rounded-2xl py-1.5 text-center transition', selected ? 'bg-primary text-on-primary shadow-sm' : shut ? 'bg-soft/70 text-muted/60' : 'hover:bg-soft')}>
+                      <span className="text-[10px] uppercase">{dayLabel(d, locale, { weekday: 'short' }).slice(0, 3)}</span>
+                      <span className={cx('text-base font-semibold', shut && !selected && 'line-through decoration-muted/40')}>{d.d}</span>
+                      <span className={cx('mt-0.5 h-1.5 w-1.5 rounded-full', count ? (selected ? 'bg-on-primary' : 'bg-primary') : 'bg-transparent')} />
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            <div
+              ref={scroller}
+              className="max-h-[70vh] overflow-auto"
+              onTouchStart={(e) => { touch.current = { x: e.touches[0].clientX, y: e.touches[0].clientY }; }}
+              onTouchEnd={(e) => {
+                const start = touch.current;
+                touch.current = null;
+                if (desktop || !start) return;
+                const dx = e.changedTouches[0].clientX - start.x;
+                const dy = e.changedTouches[0].clientY - start.y;
+                if (Math.abs(dx) > 70 && Math.abs(dy) < 50) setDay(addDays(day, dx < 0 ? 1 : -1));
+              }}
+            >
+              <div className={cx('grid', desktop && 'min-w-[640px] sm:min-w-0')} style={{ gridTemplateColumns: `${desktop ? 52 : 40}px repeat(${days.length}, minmax(0, 1fr))` }}>
                 {/* En-têtes de jours */}
                 <div className="sticky top-0 z-20 border-b border-line bg-surface" />
                 {days.map((d) => (
                   <button key={ymdKey(d)} type="button" onClick={() => { setDay(d); }} className={cx('sticky top-0 z-20 border-b border-l border-line bg-surface py-2 text-center text-sm', sameDay(d, today) && 'text-primary')}>
                     <span className="block text-xs uppercase text-muted">{dayLabel(d, locale, { weekday: 'short' })}</span>
                     <span className={cx('mx-auto mt-0.5 grid h-8 w-8 place-items-center rounded-full text-base font-semibold', sameDay(d, today) && 'bg-primary text-on-primary')}>{d.d}</span>
-                    {closedOn(d).some((c) => c.from <= START_H * 60 && c.to >= END_H * 60 - 5) && <span className="mt-1 block text-[10px] font-semibold uppercase tracking-wide text-bad">{t('Fermé', 'Closed')}</span>}
+                    {isDayClosed(d) && <span className="mt-1 block text-[10px] font-semibold uppercase tracking-wide text-bad">{t('Fermé', 'Closed')}</span>}
                   </button>
                 ))}
 
@@ -222,8 +302,8 @@ export function AgendaView() {
                         const height = ((Math.min(c.to, END_H * 60) - Math.max(c.from, START_H * 60)) / 60) * HOUR_PX;
                         if (height <= 0) return null;
                         return (
-                          <div key={i} className="pointer-events-none absolute inset-x-0 z-[1] overflow-hidden border-y border-bad/20 bg-bad/5" style={{ top, height, backgroundImage: 'repeating-linear-gradient(135deg, transparent 0 7px, rgb(0 0 0 / 0.05) 7px 8px)' }}>
-                            <span className="m-1 inline-block rounded-md bg-surface/90 px-1.5 py-0.5 text-[10px] font-semibold text-bad shadow-sm">{c.label}</span>
+                          <div key={i} className={cx('pointer-events-none absolute inset-x-0 z-[1] overflow-hidden', c.kind === 'rules' ? 'bg-ink/[0.06]' : 'border-y border-bad/20 bg-bad/5')} style={{ top, height, backgroundImage: 'repeating-linear-gradient(135deg, transparent 0 7px, rgb(0 0 0 / 0.05) 7px 8px)' }}>
+                            {(c.kind !== 'rules' || height >= 90) && <span className={cx('m-1 inline-block rounded-md bg-surface/90 px-1.5 py-0.5 text-[10px] font-semibold shadow-sm', c.kind === 'rules' ? 'text-muted' : 'text-bad')}>{c.label}</span>}
                           </div>
                         );
                       })}
@@ -264,7 +344,7 @@ export function AgendaView() {
             </div>
 
             <div className="flex flex-wrap items-center gap-3 border-t border-line px-4 py-3 text-xs text-muted">
-              <Badge tone="warning">{t('À valider', 'Pending')}</Badge><Badge tone="primary">{t('Confirmé', 'Confirmed')}</Badge><Badge tone="success">{t('Réalisé', 'Done')}</Badge><span className="inline-flex items-center gap-1.5"><span className="h-3 w-5 rounded border border-bad/30 bg-bad/10" style={{ backgroundImage: 'repeating-linear-gradient(135deg, transparent 0 3px, rgb(0 0 0 / 0.12) 3px 4px)' }} />{t('Congé / bloqué', 'Closed / blocked')}</span>
+              <Badge tone="warning">{t('À valider', 'Pending')}</Badge><Badge tone="primary">{t('Confirmé', 'Confirmed')}</Badge><Badge tone="success">{t('Réalisé', 'Done')}</Badge><span className="inline-flex items-center gap-1.5"><span className="h-3 w-5 rounded border border-bad/30 bg-bad/10" style={{ backgroundImage: 'repeating-linear-gradient(135deg, transparent 0 3px, rgb(0 0 0 / 0.12) 3px 4px)' }} />{t('Fermé, congé ou vacances', 'Closed, time off or holiday')}</span>
               <span className="ml-auto hidden sm:inline">{t('Cliquez sur un créneau vide pour créer un rendez-vous.', 'Click an empty slot to create an appointment.')}</span>
             </div>
           </div>
