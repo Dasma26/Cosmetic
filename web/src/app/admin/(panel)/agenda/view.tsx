@@ -82,6 +82,24 @@ export function AgendaView() {
     enabled: tab === 'calendar',
   });
 
+  // Congés et plages bloquées : affichés en hachuré dans le calendrier (même requête que l'onglet « Congés »)
+  const { data: exceptions } = useQuery({ queryKey: ['admin', 'agenda', 'exceptions'], queryFn: () => api.get<{ id: string; type: 'CLOSED' | 'OPEN' | 'BLOCKED'; startAt: string; endAt: string; reason?: string | null }[]>('/admin/agenda/exceptions'), enabled: tab === 'calendar' });
+  /** Plages fermées d'une journée, en minutes depuis minuit (heure de la boutique) */
+  const closedOn = (d: Ymd) => {
+    const dayStart = zonedToDate(d.y, d.m, d.d, 0, 0, tz).getTime();
+    const n = addDays(d, 1);
+    const dayEnd = zonedToDate(n.y, n.m, n.d, 0, 0, tz).getTime();
+    const out: { from: number; to: number; label: string }[] = [];
+    for (const e of exceptions ?? []) {
+      if (e.type === 'OPEN') continue;
+      const a = Math.max(new Date(e.startAt).getTime(), dayStart);
+      const b = Math.min(new Date(e.endAt).getTime(), dayEnd);
+      if (b <= a) continue;
+      out.push({ from: Math.round((a - dayStart) / 60_000), to: Math.round((b - dayStart) / 60_000), label: e.reason?.trim() || (e.type === 'BLOCKED' ? t('Bloqué', 'Blocked') : t('Fermé', 'Closed')) });
+    }
+    return out;
+  };
+
   useEffect(() => {
     if (tab === 'calendar' && scroller.current) scroller.current.scrollTop = Math.max(0, (8 - START_H) * HOUR_PX - 10);
   }, [tab, desktop]);
@@ -171,6 +189,7 @@ export function AgendaView() {
                   <button key={ymdKey(d)} type="button" onClick={() => { setDay(d); }} className={cx('sticky top-0 z-20 border-b border-l border-line bg-surface py-2 text-center text-sm', sameDay(d, today) && 'text-primary')}>
                     <span className="block text-xs uppercase text-muted">{dayLabel(d, locale, { weekday: 'short' })}</span>
                     <span className={cx('mx-auto mt-0.5 grid h-8 w-8 place-items-center rounded-full text-base font-semibold', sameDay(d, today) && 'bg-primary text-on-primary')}>{d.d}</span>
+                    {closedOn(d).some((c) => c.from <= START_H * 60 && c.to >= END_H * 60 - 5) && <span className="mt-1 block text-[10px] font-semibold uppercase tracking-wide text-bad">{t('Fermé', 'Closed')}</span>}
                   </button>
                 ))}
 
@@ -182,6 +201,7 @@ export function AgendaView() {
                 {/* Colonnes */}
                 {days.map((d) => {
                   const items = (byDay.get(ymdKey(d)) ?? []).filter((a) => showCancelled || a.status !== 'CANCELLED');
+                  const closed = closedOn(d);
                   return (
                     <div
                       key={ymdKey(d)}
@@ -189,12 +209,24 @@ export function AgendaView() {
                       style={{ height: hours.length * HOUR_PX, backgroundImage: `repeating-linear-gradient(to bottom, transparent 0, transparent ${HOUR_PX - 1}px, var(--c-line) ${HOUR_PX - 1}px, var(--c-line) ${HOUR_PX}px)` }}
                       onDragOver={(e) => e.preventDefault()}
                       onDrop={(e) => onDrop(e, d)}
-                      onClick={(e) => {
+                      onClick={async (e) => {
                         if (e.target !== e.currentTarget) return;
                         const mins = minutesAt(e, e.currentTarget);
+                        const hit = closed.find((c) => mins >= c.from && mins < c.to);
+                        if (hit && !(await confirm({ title: t('Période fermée', 'Closed period'), message: t(`Ce créneau est dans une période bloquée (${hit.label}). Les clientes ne peuvent pas le réserver. Créer quand même un rendez-vous ?`, `This slot is in a blocked period (${hit.label}). Customers cannot book it. Create an appointment anyway?`), confirmLabel: t('Créer quand même', 'Create anyway') }))) return;
                         setCreating(`${ymdKey(d)}T${String(Math.floor(mins / 60)).padStart(2, '0')}:${String(mins % 60).padStart(2, '0')}`);
                       }}
                     >
+                      {closed.map((c, i) => {
+                        const top = ((Math.max(c.from, START_H * 60) - START_H * 60) / 60) * HOUR_PX;
+                        const height = ((Math.min(c.to, END_H * 60) - Math.max(c.from, START_H * 60)) / 60) * HOUR_PX;
+                        if (height <= 0) return null;
+                        return (
+                          <div key={i} className="pointer-events-none absolute inset-x-0 z-[1] overflow-hidden border-y border-bad/20 bg-bad/5" style={{ top, height, backgroundImage: 'repeating-linear-gradient(135deg, transparent 0 7px, rgb(0 0 0 / 0.05) 7px 8px)' }}>
+                            <span className="m-1 inline-block rounded-md bg-surface/90 px-1.5 py-0.5 text-[10px] font-semibold text-bad shadow-sm">{c.label}</span>
+                          </div>
+                        );
+                      })}
                       {sameDay(d, today) && nowMin >= START_H * 60 && nowMin <= END_H * 60 && (
                         <div className="pointer-events-none absolute inset-x-0 z-10 flex items-center" style={{ top: ((nowMin - START_H * 60) / 60) * HOUR_PX }}>
                           <span className="-ml-1 h-2 w-2 rounded-full bg-bad" /><span className="h-px flex-1 bg-bad" />
@@ -216,7 +248,7 @@ export function AgendaView() {
                             onDragEnd={() => setDragId(null)}
                             onClick={(e) => { e.stopPropagation(); setOpenId(a.id); }}
                             onKeyDown={(e) => e.key === 'Enter' && setOpenId(a.id)}
-                            className={cx('absolute inset-x-1 overflow-hidden rounded-xl border-l-4 px-2 py-1 text-left text-xs shadow-sm transition hover:shadow-md', TONE[a.status] ?? TONE.CONFIRMED, draggable && 'cursor-grab active:cursor-grabbing', dragId === a.id && 'opacity-40')}
+                            className={cx('absolute inset-x-1 z-[2] overflow-hidden rounded-xl border-l-4 px-2 py-1 text-left text-xs shadow-sm transition hover:shadow-md', TONE[a.status] ?? TONE.CONFIRMED, draggable && 'cursor-grab active:cursor-grabbing', dragId === a.id && 'opacity-40')}
                             style={{ top, height }}
                             title={`${a.customerName} · ${L(a.service.name)}`}
                           >
@@ -232,7 +264,7 @@ export function AgendaView() {
             </div>
 
             <div className="flex flex-wrap items-center gap-3 border-t border-line px-4 py-3 text-xs text-muted">
-              <Badge tone="warning">{t('À valider', 'Pending')}</Badge><Badge tone="primary">{t('Confirmé', 'Confirmed')}</Badge><Badge tone="success">{t('Réalisé', 'Done')}</Badge>
+              <Badge tone="warning">{t('À valider', 'Pending')}</Badge><Badge tone="primary">{t('Confirmé', 'Confirmed')}</Badge><Badge tone="success">{t('Réalisé', 'Done')}</Badge><span className="inline-flex items-center gap-1.5"><span className="h-3 w-5 rounded border border-bad/30 bg-bad/10" style={{ backgroundImage: 'repeating-linear-gradient(135deg, transparent 0 3px, rgb(0 0 0 / 0.12) 3px 4px)' }} />{t('Congé / bloqué', 'Closed / blocked')}</span>
               <span className="ml-auto hidden sm:inline">{t('Cliquez sur un créneau vide pour créer un rendez-vous.', 'Click an empty slot to create an appointment.')}</span>
             </div>
           </div>

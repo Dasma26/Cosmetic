@@ -1,5 +1,12 @@
 # Réservations 2027 et congés qui ne bloquent pas
 
+## Mise à jour : congé visible dans l'agenda
+Le congé saisi par ta cliente est « 25 déc. 08:00 → **1 déc. 2027** 23:59 » : il bloque donc **toutes les réservations pendant près d'un an** (c'est ce qui grise janvier 2027 côté clientes). Il faut le vérifier avec elle : voulait-elle le 1er **janvier** 2027 ?
+Autre cause de confusion : l'agenda de l'admin n'affichait pas les congés, donc le calendrier semblait « ouvert ». Désormais :
+- les congés et plages bloquées apparaissent en **hachuré** dans le calendrier (avec le motif ou « Fermé »), et la journée porte l'étiquette « Fermé » ;
+- un clic sur un créneau fermé demande confirmation avant de créer un rendez-vous (l'admin peut forcer, par exemple pour une cliente au téléphone) ;
+- enregistrer une fermeture de plus de 45 jours demande confirmation (garde-fou contre une année saisie par erreur).
+
 ## Ce que j'ai vérifié
 - **Calcul des créneaux (serveur)** : il est correct. Un congé couvrant une journée entière bloque bien tous les créneaux, et l'horizon de réservation est bien appliqué. Je l'ai prouvé avec 5 nouveaux tests (`backend/test/availability-horizon.spec.ts`).
 - **Problème 1 : 2027 non réservable.** Le calendrier public ne propose que les jours situés dans « Réservable jusqu'à (jours) » (Admin → Réglages → Réservation). Cette valeur vaut 60 par défaut et ne pouvait pas dépasser 365. Si elle est basse (7, 14, 30…), tout ce qui est au-delà reste grisé : c'est exactement ce que montre la capture de janvier 2027.
@@ -26,3 +33,4 @@ Poser un congé n'annule pas les rendez-vous existants : l'écran les liste (« 
 - `web/src/components/admin/availability-panels.tsx` : congés en journées entières
 - `web/src/components/admin/settings-sections.tsx` : réglage de l'horizon
 - `web/src/components/shared/slot-picker.tsx` : lien « Voir le mois suivant »
+- `web/src/app/admin/(panel)/agenda/view.tsx` : congés hachurés dans l'agenda + confirmation sur créneau fermé

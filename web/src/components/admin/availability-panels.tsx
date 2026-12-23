@@ -170,7 +170,12 @@ export function Closures() {
         )}
       </Section>
 
-      <Modal open={open} onClose={() => setOpen(false)} size="lg" title={t('Nouvelle exception', 'New exception')} footer={<><Button variant="outline" onClick={() => setOpen(false)}>{t('Annuler', 'Cancel')}</Button><Button loading={create.isPending} disabled={!valid} onClick={() => create.mutate()}>{t('Enregistrer', 'Save')}</Button></>}>
+      <Modal open={open} onClose={() => setOpen(false)} size="lg" title={t('Nouvelle exception', 'New exception')} footer={<><Button variant="outline" onClick={() => setOpen(false)}>{t('Annuler', 'Cancel')}</Button><Button loading={create.isPending} disabled={!valid} onClick={async () => {
+            // Garde-fou : une année saisie par erreur (ex. 2027 au lieu de 2026) fermerait la réservation pendant des mois
+            const span = valid ? Math.ceil((new Date(fromLocalInput(endLocal, tz)).getTime() - new Date(fromLocalInput(startLocal, tz)).getTime()) / 86_400_000) : 0;
+            if (type !== 'OPEN' && span > 45 && !(await confirm({ title: t(`Fermeture de ${span} jours`, `${span}-day closure`), message: t(`Du ${startLocal.slice(8, 10)}/${startLocal.slice(5, 7)}/${startLocal.slice(0, 4)} au ${endLocal.slice(8, 10)}/${endLocal.slice(5, 7)}/${endLocal.slice(0, 4)} : aucune cliente ne pourra réserver pendant ${span} jours. Vérifiez les dates (et l'année).`, `No customer will be able to book for ${span} days. Please check the dates (and the year).`), confirmLabel: t('Oui, enregistrer', 'Yes, save'), danger: true }))) return;
+            create.mutate();
+          }}>{t('Enregistrer', 'Save')}</Button></>}>
         <div className="space-y-4">
           <Field label={t('Type', 'Type')}>
             <Select value={type} onChange={(e) => setType(e.target.value as Exception['type'])}>
