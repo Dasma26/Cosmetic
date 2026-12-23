@@ -98,7 +98,14 @@ export function SlotPicker({ serviceId, optionIds, value, onChange }: Props) {
             );
           })}
         </div>
-        <p className="mt-3 text-xs text-muted">{t('Les jours en couleur ont des créneaux libres.', 'Highlighted days have free slots.')}</p>
+        {!loadingMonth && days && !days.some((d) => d.available) ? (
+          <div className="mt-3 flex flex-wrap items-center gap-2 rounded-2xl border border-dashed border-line p-3 text-sm text-muted">
+            <span>{t('Aucun créneau libre ce mois-ci.', 'No free slots this month.')}</span>
+            <button type="button" onClick={() => shift(1)} className="font-semibold text-primary underline-offset-2 hover:underline">{t('Voir le mois suivant', 'See next month')}</button>
+          </div>
+        ) : (
+          <p className="mt-3 text-xs text-muted">{t('Les jours en couleur ont des créneaux libres.', 'Highlighted days have free slots.')}</p>
+        )}
       </div>
 
       <div>

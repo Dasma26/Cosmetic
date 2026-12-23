@@ -279,7 +279,14 @@ export function BookingSection({ base }: { base: Obj | undefined }) {
         </div>
         <Grid>
           <Field label={t('Préavis minimum (heures)', 'Minimum notice (hours)')}><Input type="number" min={0} value={d.minNoticeHours ?? 24} onChange={(e) => s.set({ minNoticeHours: Number(e.target.value) })} /></Field>
-          <Field label={t('Réservable jusqu’à (jours)', 'Bookable up to (days)')}><Input type="number" min={1} max={365} value={d.maxHorizonDays ?? 60} onChange={(e) => s.set({ maxHorizonDays: Number(e.target.value) })} /></Field>
+          <Field label={t('Réservable jusqu’à (jours)', 'Bookable up to (days)')} hint={t(`Jusqu’au ${new Date(Date.now() + Math.min(730, Math.max(1, Number(d.maxHorizonDays ?? 60))) * 86_400_000).toLocaleDateString('fr-FR', { day: 'numeric', month: 'long', year: 'numeric' })}. Max 730 jours (2 ans).`, `Until ${new Date(Date.now() + Math.min(730, Math.max(1, Number(d.maxHorizonDays ?? 60))) * 86_400_000).toLocaleDateString('en-GB', { day: 'numeric', month: 'long', year: 'numeric' })}. Max 730 days (2 years).`)}>
+            <Input type="number" min={1} max={730} value={d.maxHorizonDays ?? 60} onChange={(e) => s.set({ maxHorizonDays: Math.min(730, Math.max(1, Math.round(Number(e.target.value) || 1))) })} />
+            <div className="mt-2 flex flex-wrap gap-1.5">
+              {[[90, t('3 mois', '3 months')], [180, t('6 mois', '6 months')], [365, t('1 an', '1 year')], [730, t('2 ans', '2 years')]].map(([n, label]) => (
+                <button key={n as number} type="button" onClick={() => s.set({ maxHorizonDays: n as number })} className={`rounded-full border px-3 py-1 text-xs font-medium transition ${(d.maxHorizonDays ?? 60) === n ? 'border-primary bg-primary text-on-primary' : 'border-line text-muted hover:border-primary hover:text-primary'}`}>{label}</button>
+              ))}
+            </div>
+          </Field>
           <Field label={t('Annulation gratuite jusqu’à (heures avant)', 'Free cancellation until (hours before)')}><Input type="number" min={0} value={d.cancelNoticeHours ?? 48} onChange={(e) => s.set({ cancelNoticeHours: Number(e.target.value) })} /></Field>
           <Field label={t('Pas des créneaux', 'Slot step')}><Select value={d.slotStepMinutes ?? 30} onChange={(e) => s.set({ slotStepMinutes: Number(e.target.value) })}>{[10, 15, 20, 30, 45, 60].map((m) => <option key={m} value={m}>{m} min</option>)}</Select></Field>
           <Field label={t('Délai pour payer l’acompte (min)', 'Time to pay deposit (min)')} hint="5 – 120"><Input type="number" min={5} max={120} value={d.holdMinutes ?? 15} onChange={(e) => s.set({ holdMinutes: Number(e.target.value) })} /></Field>

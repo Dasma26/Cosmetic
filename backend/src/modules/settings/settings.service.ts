@@ -137,7 +137,7 @@ export class SettingsService {
       case 'booking':
         nonNegInt(v.minNoticeHours, 'Le délai minimum de réservation');
         nonNegInt(v.cancelNoticeHours, 'Le délai d’annulation gratuite');
-        if (v.maxHorizonDays !== undefined && (!Number.isInteger(v.maxHorizonDays) || v.maxHorizonDays < 1 || v.maxHorizonDays > 365)) fail('L’horizon de réservation doit être compris entre 1 et 365 jours');
+        if (v.maxHorizonDays !== undefined && (!Number.isInteger(v.maxHorizonDays) || v.maxHorizonDays < 1 || v.maxHorizonDays > 730)) fail('L’horizon de réservation doit être compris entre 1 et 730 jours');
         if (v.slotStepMinutes !== undefined && ![10, 15, 20, 30, 45, 60].includes(v.slotStepMinutes)) fail('Pas de créneau invalide');
         if (v.holdMinutes !== undefined && (!Number.isInteger(v.holdMinutes) || v.holdMinutes < 5 || v.holdMinutes > 120)) fail('Le délai de paiement de l’acompte doit être compris entre 5 et 120 minutes');
         if (v.payOnSite !== undefined && typeof v.payOnSite !== 'boolean') fail('Valeur invalide pour la réservation sans paiement');
