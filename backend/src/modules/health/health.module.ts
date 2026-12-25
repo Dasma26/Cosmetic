@@ -1,4 +1,4 @@
-import { Body, Controller, Get, HttpCode, Logger, Module, Post, Req, ServiceUnavailableException } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Logger, Module, Post, Query, Req, ServiceUnavailableException } from '@nestjs/common';
 import { ApiExcludeController } from '@nestjs/swagger';
 import { Throttle } from '@nestjs/throttler';
 import { IsOptional, IsString, MaxLength } from 'class-validator';
@@ -46,13 +46,19 @@ export class HealthController {
 
   constructor(private readonly prisma: PrismaService) {}
 
-  /** Sonde pour l'hébergeur / l'orchestrateur : l'API répond et la base est joignable */
+  /**
+   * Sonde pour l'hébergeur : l'API répond. Elle ne touche PAS à la base : l'hébergeur l'appelle toutes les
+   * quelques secondes et réveillerait en permanence la base Neon (heures de calcul facturées 24 h/24).
+   * Pour vérifier aussi la base, à la demande : /health?deep=1
+   */
   @Get()
-  async check() {
-    try {
-      await this.prisma.$queryRaw`SELECT 1`;
-    } catch {
-      throw new ServiceUnavailableException({ status: 'error', database: 'down' });
+  async check(@Query('deep') deep?: string) {
+    if (deep === '1' || deep === 'true') {
+      try {
+        await this.prisma.$queryRaw`SELECT 1`;
+      } catch {
+        throw new ServiceUnavailableException({ status: 'error', database: 'down' });
+      }
     }
     return { status: 'ok', uptime: Math.round(process.uptime()), time: new Date().toISOString() };
   }

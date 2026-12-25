@@ -16,25 +16,14 @@ import { OrdersModule } from '../orders/orders.module';
 import { OrdersService } from '../orders/orders.service';
 import { TenantsService } from '../tenants/tenants.service';
 import { REVIEW_MARK, REVIEW_REPEAT_DAYS, reviewRequestPlan, reviewWindow } from './review-requests';
-
-const MINUTE = 60_000;
-
-/** Tâches planifiées (une seule exécution même avec plusieurs instances : planificateur BullMQ sur Redis) */
-const SCHEDULES: { name: string; every: number }[] = [
-  { name: 'expire-orders', every: 2 * MINUTE },
-  { name: 'expire-appointment-holds', every: MINUTE },
-  { name: 'appointment-reminders', every: 5 * MINUTE },
-  { name: 'abandoned-carts', every: 30 * MINUTE },
-  { name: 'campaigns', every: 2 * MINUTE },
-  { name: 'review-requests', every: 60 * MINUTE },
-  { name: 'appointment-review-requests', every: 30 * MINUTE },
-  { name: 'cleanup', every: 24 * 60 * MINUTE },
-];
+import { DEFAULT_TIMEZONE, LEGACY_SCHEDULERS, MINUTE, dueJobs, inQuietHours, parseQuietHours, tickMinutes } from './schedule';
 
 @Injectable()
 @Processor(QUEUE_MAINTENANCE, { concurrency: 1 })
 export class MaintenanceProcessor extends WorkerHost implements OnModuleInit {
   private readonly logger = new Logger('Jobs');
+  /** Dernière exécution réussie de chaque tâche (en mémoire : au redémarrage, tout est dû une fois) */
+  private readonly lastRun = new Map<string, number>();
 
   constructor(
     @InjectQueue(QUEUE_MAINTENANCE) private readonly queue: Queue,
@@ -55,14 +44,44 @@ export class MaintenanceProcessor extends WorkerHost implements OnModuleInit {
   }
 
   private async registerSchedules() {
-    for (const s of SCHEDULES) {
-      await this.queue.upsertJobScheduler(s.name, { every: s.every }, { name: s.name, opts: { removeOnComplete: 20, removeOnFail: 50 } });
-    }
-    this.logger.log('Tâches planifiées enregistrées');
+    // Un seul passage régulier (planificateur BullMQ sur Redis : une exécution même avec plusieurs instances)
+    for (const name of LEGACY_SCHEDULERS) await this.queue.removeJobScheduler(name).catch(() => false);
+    const every = tickMinutes(process.env.JOBS_TICK_MINUTES) * MINUTE;
+    await this.queue.upsertJobScheduler('maintenance-tick', { every }, { name: 'maintenance-tick', opts: { removeOnComplete: 5, removeOnFail: 20 } });
+    // Nettoyage quotidien : un seul réveil de la base par jour, autorisé même la nuit
+    await this.queue.upsertJobScheduler('cleanup', { every: 24 * 60 * MINUTE }, { name: 'cleanup', opts: { removeOnComplete: 5, removeOnFail: 20 } });
+    this.logger.log(`Tâches planifiées : un passage toutes les ${every / MINUTE} min, en pause de ${process.env.JOBS_QUIET_HOURS ?? '22-7'} h (${process.env.JOBS_TZ ?? DEFAULT_TIMEZONE})`);
   }
 
   async process(job: Job): Promise<unknown> {
-    switch (job.name) {
+    if (job.name === 'maintenance-tick') return this.tick();
+    return this.run(job.name);
+  }
+
+  /**
+   * Passage régulier : lance les tâches dues, l'une après l'autre (une panne de l'une n'arrête pas les autres).
+   * La nuit, il ne fait RIEN et n'ouvre aucune connexion : la base Neon peut se mettre en veille.
+   * Au retour du jour, le premier passage rattrape tout (commandes à expirer, rappels en retard…).
+   */
+  private async tick() {
+    const tz = process.env.JOBS_TZ || DEFAULT_TIMEZONE;
+    if (inQuietHours(new Date(), tz, parseQuietHours(process.env.JOBS_QUIET_HOURS))) return 'quiet';
+    const now = Date.now();
+    const done: string[] = [];
+    for (const name of dueJobs(now, this.lastRun, tickMinutes(process.env.JOBS_TICK_MINUTES))) {
+      try {
+        await this.run(name);
+        this.lastRun.set(name, now);
+        done.push(name);
+      } catch (e) {
+        this.logger.warn(`Tâche « ${name} » en échec (réessayée au prochain passage) : ${e instanceof Error ? e.message.split('\n').pop() : String(e)}`);
+      }
+    }
+    return done;
+  }
+
+  private async run(name: string): Promise<unknown> {
+    switch (name) {
       case 'expire-orders': {
         const n = await this.orders.expirePending();
         if (n) this.logger.log(`${n} commande(s) non payée(s) expirée(s), stock libéré`);
