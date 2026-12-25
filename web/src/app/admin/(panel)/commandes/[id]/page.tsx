@@ -13,11 +13,12 @@ import { orderStatusMeta, paymentStatusMeta } from '@/lib/status';
 import type { OrderDetail, Shipment } from '@/lib/types';
 import { Button } from '@/components/ui/button';
 import { Badge, ErrorState, PageLoader } from '@/components/ui/feedback';
-import { Checkbox, Field, Input, MoneyInput, Select, Textarea } from '@/components/ui/form';
+import { Checkbox, Field, Input, MoneyInput, SegmentedControl, Select, Textarea } from '@/components/ui/form';
 import { PageHeader, Section } from '@/components/ui/layout-bits';
 import { Modal, useConfirm } from '@/components/ui/overlay';
 import { useToast } from '@/components/ui/toast';
 import { AddressBlock, OrderTimeline, ShipmentCard } from '@/components/shared/order-parts';
+import { SendcloudPanel } from '@/components/admin/sendcloud-panel';
 
 interface Carrier {
   id: string;
@@ -39,6 +40,8 @@ export default function AdminOrderPage({ params }: { params: Promise<{ id: strin
   const [editShipment, setEditShipment] = useState<Shipment | null>(null);
   const [note, setNote] = useState<string | null>(null);
 
+  const { data: sc } = useQuery({ queryKey: ['admin', 'sendcloud', 'status'], queryFn: () => api.get<{ configured: boolean }>('/admin/sendcloud/status'), staleTime: 5 * 60_000, retry: false });
+  const sendcloudOn = !!sc?.configured;
   const { data: o, isLoading, isError, refetch } = useQuery({ queryKey: ['admin', 'order', id], queryFn: () => api.get<AdminOrder>(`/admin/orders/${id}`) });
   const refresh = () => qc.invalidateQueries({ queryKey: ['admin'] });
   const act = useMutation({
@@ -134,6 +137,7 @@ export default function AdminOrderPage({ params }: { params: Promise<{ id: strin
                       <ShipmentCard shipment={s} />
                       {can('shipping') && (
                         <div className="mt-2 flex flex-wrap gap-2">
+                          {sendcloudOn && s.trackingUrl?.includes('sendcloud') && <Button size="sm" variant="outline" icon={Printer} onClick={() => openFile(`/admin/sendcloud/shipments/${s.id}/label`).catch((e) => toast.error(errorMessage(e)))}>{t('Étiquette', 'Label')}</Button>}
                           {!delivered && <Button size="sm" variant="outline" icon={CheckCheck} onClick={() => act.mutate(() => api.post(`/admin/shipments/${s.id}/delivered`))}>{t('Marquer livré', 'Mark delivered')}</Button>}
                           <Button size="sm" variant="ghost" icon={Pencil} onClick={() => setEditShipment(s)}>{t('Corriger', 'Edit')}</Button>
                           <Button size="sm" variant="ghost" icon={Trash2} className="text-bad" onClick={async () => { if (await confirm({ title: t('Supprimer ce colis ?', 'Delete this parcel?'), message: t('Le numéro de suivi sera retiré de la commande.', 'The tracking number will be removed from the order.'), danger: true })) act.mutate(() => api.del(`/admin/shipments/${s.id}`)); }}>{t('Supprimer', 'Delete')}</Button>
@@ -247,6 +251,8 @@ function eventLabel(type: string, data: Record<string, unknown> | null, t: (fr: 
       return t('Colis ajouté', 'Parcel added');
     case 'SHIPMENT_UPDATED':
       return t('Colis corrigé', 'Parcel updated');
+    case 'SENDCLOUD_LABEL':
+      return data?.unsaved ? t('⚠️ Étiquette Sendcloud créée mais colis non enregistré : saisir le suivi à la main', '⚠️ Sendcloud label created but parcel not saved: enter tracking manually') : t('Étiquette Sendcloud créée', 'Sendcloud label created');
     case 'DELIVERED':
       return t('Livrée', 'Delivered');
     case 'CREATED':
@@ -298,6 +304,9 @@ function ShipModal({ open, onClose, order, onDone }: { open: boolean; onClose: (
   const [partial, setPartial] = useState(false);
   const remaining = remainingByItem(order);
   const [qty, setQty] = useState<Record<string, number>>({});
+  const { data: sc } = useQuery({ queryKey: ['admin', 'sendcloud', 'status'], queryFn: () => api.get<{ configured: boolean }>('/admin/sendcloud/status'), staleTime: 5 * 60_000, retry: false, enabled: open });
+  const [mode, setMode] = useState<'auto' | 'manual'>('auto');
+  const auto = !!sc?.configured && mode === 'auto';
   const carrier = active.find((c) => c.id === (carrierId || active[0]?.id));
   const needsUrl = !!carrier && !carrier.trackingUrlTemplate;
 
@@ -328,15 +337,22 @@ function ShipModal({ open, onClose, order, onDone }: { open: boolean; onClose: (
       onClose={onClose}
       size="lg"
       title={t("Espace d'expédition", 'Shipping desk')}
-      description={t('Choisissez le transporteur et saisissez le numéro de suivi : le lien est généré automatiquement.', 'Pick the carrier and enter the tracking number: the link is generated automatically.')}
+      description={auto ? t('Comparez les transporteurs, achetez l’étiquette et prévenez la cliente en un clic.', 'Compare carriers, buy the label and notify the customer in one click.') : t('Choisissez le transporteur et saisissez le numéro de suivi : le lien est généré automatiquement.', 'Pick the carrier and enter the tracking number: the link is generated automatically.')}
       footer={
-        <>
-          <Button variant="outline" onClick={onClose}>{t('Annuler', 'Cancel')}</Button>
-          <Button icon={Send} loading={m.isPending} disabled={!carrier || !tracking.trim()} onClick={() => m.mutate()}>{t('Enregistrer et prévenir', 'Save and notify')}</Button>
-        </>
+        auto ? undefined : (
+          <>
+            <Button variant="outline" onClick={onClose}>{t('Annuler', 'Cancel')}</Button>
+            <Button icon={Send} loading={m.isPending} disabled={!carrier || !tracking.trim()} onClick={() => m.mutate()}>{t('Enregistrer et prévenir', 'Save and notify')}</Button>
+          </>
+        )
       }
     >
       <div className="space-y-4">
+        {sc?.configured && (
+          <SegmentedControl value={mode} onChange={setMode} options={[{ value: 'auto', label: t('Étiquette Sendcloud', 'Sendcloud label') }, { value: 'manual', label: t('Saisie manuelle', 'Manual entry') }]} />
+        )}
+        {auto && open && <SendcloudPanel orderId={order.id} onDone={onDone} onClose={onClose} />}
+        {!auto && (<>
         {active.length === 0 && <p className="rounded-2xl bg-warn/12 p-3 text-sm">{t("Aucun transporteur actif. Ajoutez-en un dans Livraison → Transporteurs.", 'No active carrier. Add one under Delivery → Carriers.')}</p>}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field label={t('Transporteur', 'Carrier')} required>
@@ -373,6 +389,7 @@ function ShipModal({ open, onClose, order, onDone }: { open: boolean; onClose: (
             )}
           </div>
         ) : null}
+        </>)}
       </div>
     </Modal>
   );

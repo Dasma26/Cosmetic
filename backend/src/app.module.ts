@@ -27,6 +27,7 @@ import { PlatformModule } from './modules/platform/platform.module';
 import { PromotionsModule } from './modules/promotions/promotions';
 import { ResellerPricingModule } from './modules/resellers/reseller-pricing';
 import { ResellersModule } from './modules/resellers/resellers.module';
+import { SendcloudModule } from './modules/sendcloud/sendcloud.controller';
 import { SettingsModule } from './modules/settings/settings.module';
 import { ShippingModule } from './modules/shipping/shipping.controller';
 import { TenantsModule } from './modules/tenants/tenants.module';
@@ -83,6 +84,7 @@ function redisConnection(url: string) {
     DashboardModule,
     PlatformModule,
     WebhooksModule,
+    SendcloudModule,
     JobsModule,
     HealthModule,
   ],
